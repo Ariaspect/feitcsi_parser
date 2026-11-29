@@ -1,0 +1,906 @@
+room,stem,cond,y,obj
+env1,20261013_030844,empty,0,0
+env1,20261013_031054,empty,0,0
+env1,20261013_031305,empty,0,0
+env1,20261013_031515,empty,0,0
+env1,20261013_031620,empty,0,0
+env1,20261013_031831,empty,0,0
+env1,20261013_032041,empty,0,0
+env1,20261013_032147,empty,0,0
+env1,20261013_032357,empty,0,0
+env1,20261013_032608,empty,0,0
+env1,20261013_032713,empty,0,0
+env1,20261013_032923,empty,0,0
+env1,20261013_033134,empty,0,0
+env1,20261013_033239,empty,0,0
+env1,20261013_033449,empty,0,0
+env1,20261013_033659,empty,0,0
+env1,20261013_033804,empty,0,0
+env1,20261013_034015,empty,0,0
+env1,20261013_034225,empty,0,0
+env1,20261013_034436,empty,0,0
+env1,20261013_034541,empty,0,0
+env1,20261013_034751,empty,0,0
+env1,20261013_035001,empty,0,0
+env1,20261013_035106,empty,0,0
+env1,20261013_035318,empty,0,0
+env1,20261013_115024,empty,0,0
+env1,20261013_115155,empty,0,0
+env1,20261013_115319,empty,0,0
+env1,20261013_115443,empty,0,0
+env1,20261013_115606,empty,0,0
+env1,20261013_115729,empty,0,0
+env1,20261013_115852,empty,0,0
+env1,20261013_120016,empty,0,0
+env1,20261013_120139,empty,0,0
+env1,20261013_120302,empty,0,0
+env1,20261013_120426,empty,0,0
+env1,20261013_120549,empty,0,0
+env1,20261013_120712,empty,0,0
+env1,20261013_120835,empty,0,0
+env1,20261013_120958,empty,0,0
+env1,20261013_121122,empty,0,0
+env1,20261013_121246,empty,0,0
+env1,20261013_121411,empty,0,0
+env1,20261013_121534,empty,0,0
+env1,20261013_121658,empty,0,0
+env1,20261012_201527,small move,1,0
+env1,20261012_201633,small move,1,0
+env1,20261012_201738,small move,1,0
+env1,20261012_201843,small move,1,0
+env1,20261012_201948,small move,1,0
+env1,20261012_202054,small move,1,0
+env1,20261012_202159,small move,1,0
+env1,20261012_202304,small move,1,0
+env1,20261012_202409,small move,1,0
+env1,20261012_202514,small move,1,0
+env1,20261012_202620,small move,1,0
+env1,20261012_202725,small move,1,0
+env1,20261012_202830,small move,1,0
+env1,20261012_202936,small move,1,0
+env1,20261012_203041,small move,1,0
+env1,20261012_203146,small move,1,0
+env1,20261012_203252,small move,1,0
+env1,20261012_203357,small move,1,0
+env1,20261012_203502,small move,1,0
+env1,20261012_203607,small move,1,0
+env1,20261013_141257,large move,1,0
+env1,20261013_141419,large move,1,0
+env1,20261013_141542,large move,1,0
+env1,20261013_141706,large move,1,0
+env1,20261013_141829,large move,1,0
+env1,20261013_142245,large move,1,0
+env1,20261013_142409,large move,1,0
+env1,20261013_142532,large move,1,0
+env1,20261013_142657,large move,1,0
+env1,20261013_142820,large move,1,0
+env1,20261013_195928,large move,1,0
+env1,20261013_200052,large move,1,0
+env1,20261013_200215,large move,1,0
+env1,20261013_200340,large move,1,0
+env1,20261013_200503,large move,1,0
+env1,20261014_131837,large move,1,0
+env1,20261014_132004,large move,1,0
+env1,20261014_132130,large move,1,0
+env1,20261014_132255,large move,1,0
+env1,20261014_132422,large move,1,0
+env1,20261013_135641,still,1,0
+env1,20261013_135804,still,1,0
+env1,20261013_135927,still,1,0
+env1,20261013_140050,still,1,0
+env1,20261013_140214,still,1,0
+env1,20261013_140338,still,1,0
+env1,20261013_140502,still,1,0
+env1,20261013_140626,still,1,0
+env1,20261013_140749,still,1,0
+env1,20261013_140912,still,1,0
+env1,20261014_132929,still,1,0
+env1,20261014_133056,still,1,0
+env1,20261014_133222,still,1,0
+env1,20261014_133348,still,1,0
+env1,20261014_133513,still,1,0
+env1,20261014_133639,still,1,0
+env1,20261014_133804,still,1,0
+env1,20261014_133931,still,1,0
+env1,20261014_134058,still,1,0
+env1,20261014_134223,still,1,0
+env1,20261012_215323,vacuum,0,1
+env1,20261012_215448,vacuum,0,1
+env1,20261012_215611,vacuum,0,1
+env1,20261012_215735,vacuum,0,1
+env1,20261012_215859,vacuum,0,1
+env1,20261012_220022,vacuum,0,1
+env1,20261012_220145,vacuum,0,1
+env1,20261012_220316,vacuum,0,1
+env1,20261012_220439,vacuum,0,1
+env1,20261012_220601,vacuum,0,1
+env1,20261013_154826,vacuum,0,1
+env1,20261013_154950,vacuum,0,1
+env1,20261013_155113,vacuum,0,1
+env1,20261013_155236,vacuum,0,1
+env1,20261013_155400,vacuum,0,1
+env1,20261013_155523,vacuum,0,1
+env1,20261013_155646,vacuum,0,1
+env1,20261013_155809,vacuum,0,1
+env1,20261013_160423,vacuum,0,1
+env1,20261013_160548,vacuum,0,1
+env1,20261013_161320,vacuum + still,1,1
+env1,20261013_161443,vacuum + still,1,1
+env1,20261013_161607,vacuum + still,1,1
+env1,20261013_161731,vacuum + still,1,1
+env1,20261013_161855,vacuum + still,1,1
+env1,20261013_162019,vacuum + still,1,1
+env1,20261013_162142,vacuum + still,1,1
+env1,20261013_162305,vacuum + still,1,1
+env1,20261013_162429,vacuum + still,1,1
+env1,20261014_141327,vacuum + still,1,1
+env1,20261014_141454,vacuum + still,1,1
+env1,20261014_141619,vacuum + still,1,1
+env1,20261014_141745,vacuum + still,1,1
+env1,20261014_141910,vacuum + still,1,1
+env1,20261014_142035,vacuum + still,1,1
+env1,20261014_142202,vacuum + still,1,1
+env1,20261014_142327,vacuum + still,1,1
+env1,20261014_142454,vacuum + still,1,1
+env1,20261014_142619,vacuum + still,1,1
+env1,20261014_142745,vacuum + still,1,1
+env1,20261012_220814,static fan,0,1
+env1,20261012_221025,static fan,0,1
+env1,20261012_221235,static fan,0,1
+env1,20261012_221446,static fan,0,1
+env1,20261012_221656,static fan,0,1
+env1,20261012_222012,static fan,0,1
+env1,20261012_222223,static fan,0,1
+env1,20261012_222434,static fan,0,1
+env1,20261012_222644,static fan,0,1
+env1,20261012_222855,static fan,0,1
+env1,20261014_123303,static fan,0,1
+env1,20261014_123513,static fan,0,1
+env1,20261014_123724,static fan,0,1
+env1,20261014_123934,static fan,0,1
+env1,20261014_124145,static fan,0,1
+env1,20261014_124501,static fan,0,1
+env1,20261014_124712,static fan,0,1
+env1,20261014_124922,static fan,0,1
+env1,20261014_125133,static fan,0,1
+env1,20261014_125344,static fan,0,1
+env1,20261013_154032,static fan + still,1,1
+env1,20261013_154157,static fan + still,1,1
+env1,20261013_154320,static fan + still,1,1
+env1,20261013_154443,static fan + still,1,1
+env1,20261013_192500,static fan + still,1,1
+env1,20261013_193035,static fan + still,1,1
+env1,20261013_193740,static fan + still,1,1
+env1,20261013_194907,static fan + still,1,1
+env1,20261013_195154,static fan + still,1,1
+env1,20261013_195605,static fan + still,1,1
+env1,20261014_130108,static fan + still,1,1
+env1,20261014_130231,static fan + still,1,1
+env1,20261014_130355,static fan + still,1,1
+env1,20261014_130521,static fan + still,1,1
+env1,20261014_130645,static fan + still,1,1
+env1,20261014_130809,static fan + still,1,1
+env1,20261014_130934,static fan + still,1,1
+env1,20261014_131058,static fan + still,1,1
+env1,20261014_131222,static fan + still,1,1
+env1,20261014_131345,static fan + still,1,1
+env1,20261013_151839,static fan + small,1,1
+env1,20261013_152003,static fan + small,1,1
+env1,20261013_152126,static fan + small,1,1
+env1,20261013_152249,static fan + small,1,1
+env1,20261013_152413,static fan + small,1,1
+env1,20261013_152537,static fan + small,1,1
+env1,20261013_152701,static fan + small,1,1
+env1,20261013_152825,static fan + small,1,1
+env1,20261013_152949,static fan + small,1,1
+env1,20261013_153113,static fan + small,1,1
+env1,20261013_184444,static fan + small,1,1
+env1,20261013_184608,static fan + small,1,1
+env1,20261013_184732,static fan + small,1,1
+env1,20261013_184855,static fan + small,1,1
+env1,20261013_190758,static fan + small,1,1
+env1,20261013_190923,static fan + small,1,1
+env1,20261013_191047,static fan + small,1,1
+env1,20261013_191211,static fan + small,1,1
+env1,20261013_191334,static fan + small,1,1
+env1,20261013_191457,static fan + small,1,1
+env1,20261012_204741,rot fan,0,1
+env1,20261012_204952,rot fan,0,1
+env1,20261012_205202,rot fan,0,1
+env1,20261012_205413,rot fan,0,1
+env1,20261012_205623,rot fan,0,1
+env1,20261012_205939,rot fan,0,1
+env1,20261012_210150,rot fan,0,1
+env1,20261012_210400,rot fan,0,1
+env1,20261012_210611,rot fan,0,1
+env1,20261012_210821,rot fan,0,1
+env1,20261013_163037,rot fan,0,1
+env1,20261013_163324,rot fan,0,1
+env1,20261013_163614,rot fan,0,1
+env1,20261013_163859,rot fan,0,1
+env1,20261013_164146,rot fan,0,1
+env1,20261013_164554,rot fan,0,1
+env1,20261013_164843,rot fan,0,1
+env1,20261013_165130,rot fan,0,1
+env1,20261013_165416,rot fan,0,1
+env1,20261013_165703,rot fan,0,1
+env1,20261013_145446,rot fan + still,1,1
+env1,20261013_145609,rot fan + still,1,1
+env1,20261013_145733,rot fan + still,1,1
+env1,20261013_145856,rot fan + still,1,1
+env1,20261013_150019,rot fan + still,1,1
+env1,20261013_150144,rot fan + still,1,1
+env1,20261013_150308,rot fan + still,1,1
+env1,20261013_150431,rot fan + still,1,1
+env1,20261013_150554,rot fan + still,1,1
+env1,20261013_150717,rot fan + still,1,1
+env1,20261014_134730,rot fan + still,1,1
+env1,20261014_134857,rot fan + still,1,1
+env1,20261014_135022,rot fan + still,1,1
+env1,20261014_135147,rot fan + still,1,1
+env1,20261014_135312,rot fan + still,1,1
+env1,20261014_135438,rot fan + still,1,1
+env1,20261014_135603,rot fan + still,1,1
+env1,20261014_135731,rot fan + still,1,1
+env1,20261014_135858,rot fan + still,1,1
+env1,20261014_140023,rot fan + still,1,1
+env1,20261012_211606,rot fan + small,1,1
+env1,20261012_211947,rot fan + small,1,1
+env1,20261012_212153,rot fan + small,1,1
+env1,20261012_212317,rot fan + small,1,1
+env1,20261012_212441,rot fan + small,1,1
+env1,20261012_212605,rot fan + small,1,1
+env1,20261012_212728,rot fan + small,1,1
+env1,20261012_212853,rot fan + small,1,1
+env1,20261012_213017,rot fan + small,1,1
+env1,20261012_213140,rot fan + small,1,1
+env1,20261012_213304,rot fan + small,1,1
+env1,20261012_213428,rot fan + small,1,1
+env1,20261012_213738,rot fan + small,1,1
+env1,20261012_213902,rot fan + small,1,1
+env1,20261012_214025,rot fan + small,1,1
+env1,20261012_214148,rot fan + small,1,1
+env1,20261012_214312,rot fan + small,1,1
+env1,20261012_214435,rot fan + small,1,1
+env1,20261012_214558,rot fan + small,1,1
+env1,20261012_214722,rot fan + small,1,1
+env2,20261001_160302,empty,0,0
+env2,20261001_160603,empty,0,0
+env2,20261001_200603,empty,0,0
+env2,20261001_200903,empty,0,0
+env2,20261001_201202,empty,0,0
+env2,20261002_020003,empty,0,0
+env2,20261002_020302,empty,0,0
+env2,20261002_020903,empty,0,0
+env2,20261002_021203,empty,0,0
+env2,20261002_021503,empty,0,0
+env2,20261002_021802,empty,0,0
+env2,20261002_022403,empty,0,0
+env2,20261002_022702,empty,0,0
+env2,20261002_023002,empty,0,0
+env2,20261002_023302,empty,0,0
+env2,20261002_023903,empty,0,0
+env2,20261002_024203,empty,0,0
+env2,20261002_024502,empty,0,0
+env2,20261002_024803,empty,0,0
+env2,20261002_025402,empty,0,0
+env2,20261002_025703,empty,0,0
+env2,20261002_030003,empty,0,0
+env2,20261002_030302,empty,0,0
+env2,20261002_030902,empty,0,0
+env2,20261002_031202,empty,0,0
+env2,20261002_031503,empty,0,0
+env2,20261002_031802,empty,0,0
+env2,20261002_032403,empty,0,0
+env2,20261002_032703,empty,0,0
+env2,20261002_033002,empty,0,0
+env2,20261002_033302,empty,0,0
+env2,20261002_033902,empty,0,0
+env2,20261002_034202,empty,0,0
+env2,20261002_034502,empty,0,0
+env2,20261002_034802,empty,0,0
+env2,20261002_035402,empty,0,0
+env2,20261002_035703,empty,0,0
+env2,20261002_040002,empty,0,0
+env2,20261002_040303,empty,0,0
+env2,20261002_040903,empty,0,0
+env2,20261002_041203,empty,0,0
+env2,20261002_041502,empty,0,0
+env2,20261002_041803,empty,0,0
+env2,20261002_042403,empty,0,0
+env2,20261002_042702,empty,0,0
+env2,20261001_190002,large move,1,0
+env2,20261001_190302,large move,1,0
+env2,20261001_191503,large move,1,0
+env2,20261001_191802,large move,1,0
+env2,20261001_192702,large move,1,0
+env2,20261001_193902,large move,1,0
+env2,20261001_194202,large move,1,0
+env2,20261001_194802,large move,1,0
+env2,20261001_195402,large move,1,0
+env2,20261001_200002,large move,1,0
+env2,20261001_200302,large move,1,0
+env2,20261002_171803,large move,1,0
+env2,20261002_172403,large move,1,0
+env2,20261002_174203,large move,1,0
+env2,20261002_174803,large move,1,0
+env2,20261002_180003,large move,1,0
+env2,20261002_202402,large move,1,0
+env2,20261002_202703,large move,1,0
+env2,20261002_203603,large move,1,0
+env2,20261005_155301,large move,1,0
+env2,20261005_155406,large move,1,0
+env2,20261005_153101,large move,1,0
+env2,20261005_153224,large move,1,0
+env2,20261005_155801,large move,1,0
+env2,20261005_160012,large move,1,0
+env2,20261005_160117,large move,1,0
+env2,20261005_160222,large move,1,0
+env2,20261005_160433,large move,1,0
+env2,20261005_160643,large move,1,0
+env2,20261005_160749,large move,1,0
+env2,20261001_184202,small move,1,0
+env2,20261001_184802,small move,1,0
+env2,20261001_185703,small move,1,0
+env2,20261001_190902,small move,1,0
+env2,20261001_192103,small move,1,0
+env2,20261001_194503,small move,1,0
+env2,20261001_195702,small move,1,0
+env2,20261002_173602,small move,1,0
+env2,20261002_173902,small move,1,0
+env2,20261002_175103,small move,1,0
+env2,20261002_175403,small move,1,0
+env2,20261002_175702,small move,1,0
+env2,20261002_180602,small move,1,0
+env2,20261002_195702,small move,1,0
+env2,20261030_171347,small move,1,0
+env2,20261030_171809,small move,1,0
+env2,20261030_172759,small move,1,0
+env2,20261030_173220,small move,1,0
+env2,20261030_174024,small move,1,0
+env2,20261030_174832,small move,1,0
+env2,20261002_172702,still,1,0
+env2,20261002_173002,still,1,0
+env2,20261002_173302,still,1,0
+env2,20261002_182102,still,1,0
+env2,20261002_182402,still,1,0
+env2,20261002_195402,still,1,0
+env2,20261002_200002,still,1,0
+env2,20261002_200302,still,1,0
+env2,20261002_200602,still,1,0
+env2,20261002_200902,still,1,0
+env2,20261002_201202,still,1,0
+env2,20261002_201503,still,1,0
+env2,20261002_202102,still,1,0
+env2,20261002_203003,still,1,0
+env2,20261002_203302,still,1,0
+env2,20261002_203902,still,1,0
+env2,20261002_204203,still,1,0
+env2,20261005_123603,still,1,0
+env2,20261005_132702,still,1,0
+env2,20261005_143302,still,1,0
+env2,20261005_144901,still,1,0
+env2,20261005_145324,still,1,0
+env2,20261005_145851,still,1,0
+env2,20261005_150701,still,1,0
+env2,20261005_150806,still,1,0
+env2,20261005_151017,still,1,0
+env2,20261005_151333,still,1,0
+env2,20261005_151649,still,1,0
+env2,20261005_162701,still,1,0
+env2,20261005_163649,still,1,0
+env2,20261005_164501,still,1,0
+env2,20261005_164922,still,1,0
+env2,20261005_165501,still,1,0
+env2,20261005_180306,still,1,0
+env2,20261030_180053,still,1,0
+env2,20261030_180304,still,1,0
+env2,20261030_180515,still,1,0
+env2,20261030_180655,still,1,0
+env2,20261030_180904,still,1,0
+env2,20261030_181115,still,1,0
+env2,20261030_181726,still,1,0
+env2,20261030_181937,still,1,0
+env2,20261030_182147,still,1,0
+env2,20261030_182653,still,1,0
+env2,20261030_182903,still,1,0
+env2,20261030_183114,still,1,0
+env2,20261030_184327,still,1,0
+env2,20261030_184747,still,1,0
+env2,20261030_190816,still,1,0
+env2,20261030_191236,still,1,0
+env2,20261005_205501,vacuum,0,1
+env2,20261005_205712,vacuum,0,1
+env2,20261005_205817,vacuum,0,1
+env2,20261005_205922,vacuum,0,1
+env2,20261005_210133,vacuum,0,1
+env2,20261005_210344,vacuum,0,1
+env2,20261005_210449,vacuum,0,1
+env2,20261006_132711,vacuum,0,1
+env2,20261006_133344,vacuum,0,1
+env2,20261006_133912,vacuum,0,1
+env2,20261006_134654,vacuum,0,1
+env2,20261006_144829,vacuum,0,1
+env2,20261006_145356,vacuum,0,1
+env2,20261006_153141,vacuum,0,1
+env2,20261007_142632,vacuum,0,1
+env2,20261007_143305,vacuum,0,1
+env2,20261007_153616,vacuum,0,1
+env2,20261007_154249,vacuum,0,1
+env2,20261007_155638,vacuum,0,1
+env2,20261007_160310,vacuum,0,1
+env2,20261008_200815,static fan,0,1
+env2,20261008_201132,static fan,0,1
+env2,20261008_201342,static fan,0,1
+env2,20261008_201659,static fan,0,1
+env2,20261008_202014,static fan,0,1
+env2,20261008_202330,static fan,0,1
+env2,20261008_202541,static fan,0,1
+env2,20261008_202857,static fan,0,1
+env2,20261012_140756,static fan,0,1
+env2,20261012_140902,static fan,0,1
+env2,20261012_141007,static fan,0,1
+env2,20261012_141113,static fan,0,1
+env2,20261012_141219,static fan,0,1
+env2,20261019_175617,static fan,0,1
+env2,20261019_175828,static fan,0,1
+env2,20261019_180144,static fan,0,1
+env2,20261019_180355,static fan,0,1
+env2,20261019_180606,static fan,0,1
+env2,20261019_180922,static fan,0,1
+env2,20261019_181134,static fan,0,1
+env2,20261012_120331,static fan + still,1,1
+env2,20261012_120437,static fan + still,1,1
+env2,20261012_120648,static fan + still,1,1
+env2,20261012_120754,static fan + still,1,1
+env2,20261012_120859,static fan + still,1,1
+env2,20261012_121004,static fan + still,1,1
+env2,20261012_121215,static fan + still,1,1
+env2,20261012_121320,static fan + still,1,1
+env2,20261019_181624,static fan + still,1,1
+env2,20261019_181730,static fan + still,1,1
+env2,20261019_181836,static fan + still,1,1
+env2,20261019_181941,static fan + still,1,1
+env2,20261019_182047,static fan + still,1,1
+env2,20261102_203027,static fan + still,1,1
+env2,20261102_203132,static fan + still,1,1
+env2,20261102_203237,static fan + still,1,1
+env2,20261102_204759,static fan + still,1,1
+env2,20261102_204905,static fan + still,1,1
+env2,20261102_205840,static fan + still,1,1
+env2,20261102_210301,static fan + still,1,1
+env2,20261019_182419,static fan + small,1,1
+env2,20261019_182527,static fan + small,1,1
+env2,20261019_182632,static fan + small,1,1
+env2,20261019_182737,static fan + small,1,1
+env2,20261019_182843,static fan + small,1,1
+env2,20261008_203308,rot fan,0,1
+env2,20261008_203414,rot fan,0,1
+env2,20261008_203519,rot fan,0,1
+env2,20261008_203624,rot fan,0,1
+env2,20261008_203730,rot fan,0,1
+env2,20261009_104832,rot fan,0,1
+env2,20261009_110242,rot fan,0,1
+env2,20261009_111651,rot fan,0,1
+env2,20261009_113102,rot fan,0,1
+env2,20261009_113932,rot fan,0,1
+env2,20261009_115522,rot fan,0,1
+env2,20261009_120721,rot fan,0,1
+env2,20261009_121919,rot fan,0,1
+env2,20261012_141622,rot fan,0,1
+env2,20261012_141728,rot fan,0,1
+env2,20261012_141939,rot fan,0,1
+env2,20261012_142044,rot fan,0,1
+env2,20261012_142725,rot fan,0,1
+env2,20261012_142937,rot fan,0,1
+env2,20261012_143148,rot fan,0,1
+env2,20261012_124553,rot fan + still,1,1
+env2,20261012_124658,rot fan + still,1,1
+env2,20261012_124909,rot fan + still,1,1
+env2,20261012_125015,rot fan + still,1,1
+env2,20261019_184352,rot fan + still,1,1
+env2,20261019_184457,rot fan + still,1,1
+env2,20261019_184708,rot fan + still,1,1
+env2,20261019_184814,rot fan + still,1,1
+env2,20261102_210945,rot fan + still,1,1
+env2,20261102_211406,rot fan + still,1,1
+env2,20261102_211600,rot fan + still,1,1
+env2,20261102_212019,rot fan + still,1,1
+env2,20261104_194328,rot fan + still,1,1
+env2,20261104_194433,rot fan + still,1,1
+env2,20261104_194643,rot fan + still,1,1
+env2,20261104_194749,rot fan + still,1,1
+env2,20261105_214118,rot fan + still,1,1
+env2,20261105_214538,rot fan + still,1,1
+env2,20261105_214742,rot fan + still,1,1
+env2,20261105_215203,rot fan + still,1,1
+env2,20261012_122854,rot fan + small,1,1
+env2,20261012_123105,rot fan + small,1,1
+env2,20261012_123317,rot fan + small,1,1
+env2,20261012_123805,rot fan + small,1,1
+env2,20261012_124016,rot fan + small,1,1
+env2,20261019_183407,rot fan + small,1,1
+env2,20261019_183618,rot fan + small,1,1
+env2,20261019_183828,rot fan + small,1,1
+env2,20261019_185356,rot fan + small,1,1
+env2,20261019_185819,rot fan + small,1,1
+env2,20261104_182152,rot fan + small,1,1
+env2,20261104_182612,rot fan + small,1,1
+env2,20261104_182959,rot fan + small,1,1
+env2,20261104_183420,rot fan + small,1,1
+env2,20261104_195221,rot fan + small,1,1
+env2,20261105_195100,rot fan + small,1,1
+env2,20261105_195310,rot fan + small,1,1
+env2,20261105_195521,rot fan + small,1,1
+env2,20261105_200622,rot fan + small,1,1
+env2,20261105_201043,rot fan + small,1,1
+env3,20261022_040007,Empty,0,0
+env3,20261022_040115,Empty,0,0
+env3,20261022_040224,Empty,0,0
+env3,20261022_040332,Empty,0,0
+env3,20261022_040441,Empty,0,0
+env3,20261022_040549,Empty,0,0
+env3,20261022_040807,Empty,0,0
+env3,20261022_040915,Empty,0,0
+env3,20261022_041132,Empty,0,0
+env3,20261022_041024,Empty,0,0
+env3,20261022_041349,Empty,0,0
+env3,20261022_041607,Empty,0,0
+env3,20261022_041241,Empty,0,0
+env3,20261022_041715,Empty,0,0
+env3,20261022_041458,Empty,0,0
+env3,20261022_041824,Empty,0,0
+env3,20261022_041932,Empty,0,0
+env3,20261022_042149,Empty,0,0
+env3,20261022_042258,Empty,0,0
+env3,20261022_042407,Empty,0,0
+env3,20261022_042515,Empty,0,0
+env3,20261022_042624,Empty,0,0
+env3,20261022_042732,Empty,0,0
+env3,20261022_042841,Empty,0,0
+env3,20261022_042950,Empty,0,0
+env3,20261022_043058,Empty,0,0
+env3,20261022_043207,Empty,0,0
+env3,20261022_043315,Empty,0,0
+env3,20261022_043532,Empty,0,0
+env3,20261022_043641,Empty,0,0
+env3,20261022_043750,Empty,0,0
+env3,20261022_043858,Empty,0,0
+env3,20261022_044115,Empty,0,0
+env3,20261022_044224,Empty,0,0
+env3,20261022_044332,Empty,0,0
+env3,20261022_044441,Empty,0,0
+env3,20261022_044550,Empty,0,0
+env3,20261022_044658,Empty,0,0
+env3,20261022_044807,Empty,0,0
+env3,20261022_045024,Empty,0,0
+env3,20261022_045133,Empty,0,0
+env3,20261022_045241,Empty,0,0
+env3,20261022_045350,Empty,0,0
+env3,20261022_045458,Empty,0,0
+env3,20261022_045607,Empty,0,0
+env3,20261021_141707,Big mov,1,0
+env3,20261021_142014,Big mov,1,0
+env3,20261021_141839,Big mov,1,0
+env3,20261021_145856,Big mov,1,0
+env3,20261021_142148,Big mov,1,0
+env3,20261021_142319,Big mov,1,0
+env3,20261021_150032,Big mov,1,0
+env3,20261021_150207,Big mov,1,0
+env3,20261021_150343,Big mov,1,0
+env3,20261021_150516,Big mov,1,0
+env3,20261021_174709,Big mov,1,0
+env3,20261021_174838,Big mov,1,0
+env3,20261021_175006,Big mov,1,0
+env3,20261021_175136,Big mov,1,0
+env3,20261021_175308,Big mov,1,0
+env3,20261022_101716,Big mov,1,0
+env3,20261022_101821,Big mov,1,0
+env3,20261022_101927,Big mov,1,0
+env3,20261022_102032,Big mov,1,0
+env3,20261022_102138,Big mov,1,0
+env3,20261021_135610,Small mov,1,0
+env3,20261021_135745,Small mov,1,0
+env3,20261021_140051,Small mov,1,0
+env3,20261021_135917,Small mov,1,0
+env3,20261021_160135,Small mov,1,0
+env3,20261021_140225,Small mov,1,0
+env3,20261021_160316,Small mov,1,0
+env3,20261021_160450,Small mov,1,0
+env3,20261021_160627,Small mov,1,0
+env3,20261021_160811,Small mov,1,0
+env3,20261021_144814,Small mov,1,0
+env3,20261021_144947,Small mov,1,0
+env3,20261021_145124,Small mov,1,0
+env3,20261021_145258,Small mov,1,0
+env3,20261022_102446,Small mov,1,0
+env3,20261021_145435,Small mov,1,0
+env3,20261022_102551,Small mov,1,0
+env3,20261022_102802,Small mov,1,0
+env3,20261022_102909,Small mov,1,0
+env3,20261021_134022,Static occupancy,1,0
+env3,20261022_102657,Small mov,1,0
+env3,20261021_140803,Static occupancy,1,0
+env3,20261021_140936,Static occupancy,1,0
+env3,20261021_141245,Static occupancy,1,0
+env3,20261021_141109,Static occupancy,1,0
+env3,20261021_141416,Static occupancy,1,0
+env3,20261021_143830,Static occupancy,1,0
+env3,20261021_144138,Static occupancy,1,0
+env3,20261021_144314,Static occupancy,1,0
+env3,20261021_144445,Static occupancy,1,0
+env3,20261021_161119,Static occupancy,1,0
+env3,20261021_161259,Static occupancy,1,0
+env3,20261021_161432,Static occupancy,1,0
+env3,20261021_161747,Static occupancy,1,0
+env3,20261021_161607,Static occupancy,1,0
+env3,20261022_103207,Static occupancy,1,0
+env3,20261022_103101,Static occupancy,1,0
+env3,20261022_103312,Static occupancy,1,0
+env3,20261022_103418,Static occupancy,1,0
+env3,20261022_103523,Static occupancy,1,0
+env3,20261022_113335,Robot (empty),0,1
+env3,20261022_113441,Robot (empty),0,1
+env3,20261022_113546,Robot (empty),0,1
+env3,20261022_113652,Robot (empty),0,1
+env3,20261022_113758,Robot (empty),0,1
+env3,20261022_114009,Robot (empty),0,1
+env3,20261022_113904,Robot (empty),0,1
+env3,20261022_114115,Robot (empty),0,1
+env3,20261022_114220,Robot (empty),0,1
+env3,20261022_114326,Robot (empty),0,1
+env3,20261022_114832,Robot (empty),0,1
+env3,20261022_114937,Robot (empty),0,1
+env3,20261022_115148,Robot (empty),0,1
+env3,20261022_115043,Robot (empty),0,1
+env3,20261022_115254,Robot (empty),0,1
+env3,20261022_115505,Robot (empty),0,1
+env3,20261022_115359,Robot (empty),0,1
+env3,20261022_115610,Robot (empty),0,1
+env3,20261022_115821,Robot (empty),0,1
+env3,20261022_115716,Robot (empty),0,1
+env3,20261022_095558,Robot + static occ / small mov,1,1
+env3,20261022_100411,Robot + static occ / small mov,1,1
+env3,20261022_100517,Robot + static occ / small mov,1,1
+env3,20261022_100622,Robot + static occ / small mov,1,1
+env3,20261022_100728,Robot + static occ / small mov,1,1
+env3,20261022_101044,Robot + static occ / small mov,1,1
+env3,20261022_100833,Robot + static occ / small mov,1,1
+env3,20261022_100938,Robot + static occ / small mov,1,1
+env3,20261022_101149,Robot + static occ / small mov,1,1
+env3,20261022_101255,Robot + static occ / small mov,1,1
+env3,20261022_111410,Robot + static occ / small mov,1,1
+env3,20261022_111622,Robot + static occ / small mov,1,1
+env3,20261022_111516,Robot + static occ / small mov,1,1
+env3,20261022_111727,Robot + static occ / small mov,1,1
+env3,20261022_111938,Robot + static occ / small mov,1,1
+env3,20261022_111833,Robot + static occ / small mov,1,1
+env3,20261022_112150,Robot + static occ / small mov,1,1
+env3,20261022_112402,Robot + static occ / small mov,1,1
+env3,20261022_112256,Robot + static occ / small mov,1,1
+env3,20261022_112507,Robot + static occ / small mov,1,1
+env3,20261021_184201,Fan still (empty),0,1
+env3,20261021_184307,Fan still (empty),0,1
+env3,20261021_184412,Fan still (empty),0,1
+env3,20261021_184518,Fan still (empty),0,1
+env3,20261021_184624,Fan still (empty),0,1
+env3,20261021_184729,Fan still (empty),0,1
+env3,20261021_184835,Fan still (empty),0,1
+env3,20261021_184940,Fan still (empty),0,1
+env3,20261021_185046,Fan still (empty),0,1
+env3,20261021_185152,Fan still (empty),0,1
+env3,20261022_121349,Fan still (empty),0,1
+env3,20261022_121455,Fan still (empty),0,1
+env3,20261022_121917,Fan still (empty),0,1
+env3,20261022_121811,Fan still (empty),0,1
+env3,20261022_121706,Fan still (empty),0,1
+env3,20261022_122022,Fan still (empty),0,1
+env3,20261022_121600,Fan still (empty),0,1
+env3,20261022_122128,Fan still (empty),0,1
+env3,20261022_122234,Fan still (empty),0,1
+env3,20261022_122339,Fan still (empty),0,1
+env3,20261021_152212,Fan still + static occ,1,1
+env3,20261021_152349,Fan still + static occ,1,1
+env3,20261021_154342,Fan still + static occ,1,1
+env3,20261021_154523,Fan still + static occ,1,1
+env3,20261021_154702,Fan still + static occ,1,1
+env3,20261021_162346,Fan still + static occ,1,1
+env3,20261021_162526,Fan still + static occ,1,1
+env3,20261021_162703,Fan still + static occ,1,1
+env3,20261021_163016,Fan still + static occ,1,1
+env3,20261021_182352,Fan still + static occ,1,1
+env3,20261021_182247,Fan still + static occ,1,1
+env3,20261021_182457,Fan still + static occ,1,1
+env3,20261021_162839,Fan still + static occ,1,1
+env3,20261021_182708,Fan still + static occ,1,1
+env3,20261022_103908,Fan still + static occ,1,1
+env3,20261021_182603,Fan still + static occ,1,1
+env3,20261022_104013,Fan still + static occ,1,1
+env3,20261022_104119,Fan still + static occ,1,1
+env3,20261022_104224,Fan still + static occ,1,1
+env3,20261021_151231,Fan still + small mov,1,1
+env3,20261022_104330,Fan still + static occ,1,1
+env3,20261021_151402,Fan still + small mov,1,1
+env3,20261021_151535,Fan still + small mov,1,1
+env3,20261021_151715,Fan still + small mov,1,1
+env3,20261021_151852,Fan still + small mov,1,1
+env3,20261021_163411,Fan still + small mov,1,1
+env3,20261021_163547,Fan still + small mov,1,1
+env3,20261021_163725,Fan still + small mov,1,1
+env3,20261021_163902,Fan still + small mov,1,1
+env3,20261021_164039,Fan still + small mov,1,1
+env3,20261021_175847,Fan still + small mov,1,1
+env3,20261021_175741,Fan still + small mov,1,1
+env3,20261021_175953,Fan still + small mov,1,1
+env3,20261021_180100,Fan still + small mov,1,1
+env3,20261021_180205,Fan still + small mov,1,1
+env3,20261022_110023,Fan still + small mov,1,1
+env3,20261022_110129,Fan still + small mov,1,1
+env3,20261022_110234,Fan still + small mov,1,1
+env3,20261022_110340,Fan still + small mov,1,1
+env3,20261022_110445,Fan still + small mov,1,1
+env3,20261021_165459,Fan rot (empty),0,1
+env3,20261021_165635,Fan rot (empty),0,1
+env3,20261021_165811,Fan rot (empty),0,1
+env3,20261021_165948,Fan rot (empty),0,1
+env3,20261021_170131,Fan rot (empty),0,1
+env3,20261021_183452,Fan rot (empty),0,1
+env3,20261021_183558,Fan rot (empty),0,1
+env3,20261021_183347,Fan rot (empty),0,1
+env3,20261021_183809,Fan rot (empty),0,1
+env3,20261021_183703,Fan rot (empty),0,1
+env3,20261021_185847,Fan rot (empty),0,1
+env3,20261021_190211,Fan rot (empty),0,1
+env3,20261021_185953,Fan rot (empty),0,1
+env3,20261021_190101,Fan rot (empty),0,1
+env3,20261021_190319,Fan rot (empty),0,1
+env3,20261021_190424,Fan rot (empty),0,1
+env3,20261021_190530,Fan rot (empty),0,1
+env3,20261021_190635,Fan rot (empty),0,1
+env3,20261021_190741,Fan rot (empty),0,1
+env3,20261021_190850,Fan rot (empty),0,1
+env3,20261021_172407,Fan rot + static occ,1,1
+env3,20261021_172542,Fan rot + static occ,1,1
+env3,20261021_172721,Fan rot + static occ,1,1
+env3,20261021_172855,Fan rot + static occ,1,1
+env3,20261021_173031,Fan rot + static occ,1,1
+env3,20261021_173509,Fan rot + static occ,1,1
+env3,20261021_173337,Fan rot + static occ,1,1
+env3,20261021_173641,Fan rot + static occ,1,1
+env3,20261021_173945,Fan rot + static occ,1,1
+env3,20261021_173815,Fan rot + static occ,1,1
+env3,20261021_181357,Fan rot + static occ,1,1
+env3,20261021_181502,Fan rot + static occ,1,1
+env3,20261021_181609,Fan rot + static occ,1,1
+env3,20261021_181715,Fan rot + static occ,1,1
+env3,20261021_181821,Fan rot + static occ,1,1
+env3,20261022_104629,Fan rot + static occ,1,1
+env3,20261022_104734,Fan rot + static occ,1,1
+env3,20261022_104840,Fan rot + static occ,1,1
+env3,20261022_104946,Fan rot + static occ,1,1
+env3,20261022_105051,Fan rot + static occ,1,1
+env3,20261021_155053,Fan rot + small mov,1,1
+env3,20261021_155229,Fan rot + small mov,1,1
+env3,20261021_155542,Fan rot + small mov,1,1
+env3,20261021_155401,Fan rot + small mov,1,1
+env3,20261021_164411,Fan rot + small mov,1,1
+env3,20261021_164552,Fan rot + small mov,1,1
+env3,20261021_155717,Fan rot + small mov,1,1
+env3,20261021_164727,Fan rot + small mov,1,1
+env3,20261021_171944,Fan rot + small mov,1,1
+env3,20261021_172133,Fan rot + small mov,1,1
+env3,20261021_180503,Fan rot + small mov,1,1
+env3,20261021_180608,Fan rot + small mov,1,1
+env3,20261021_180715,Fan rot + small mov,1,1
+env3,20261021_180821,Fan rot + small mov,1,1
+env3,20261021_180928,Fan rot + small mov,1,1
+env3,20261022_105331,Fan rot + small mov,1,1
+env3,20261022_105436,Fan rot + small mov,1,1
+env3,20261022_105542,Fan rot + small mov,1,1
+env3,20261022_105647,Fan rot + small mov,1,1
+env3,20261022_105752,Fan rot + small mov,1,1
+env3-1,20261023_114505,Empty,0,0
+env3-1,20261023_114611,Empty,0,0
+env3-1,20261023_114821,Empty,0,0
+env3-1,20261023_114716,Empty,0,0
+env3-1,20261023_114927,Empty,0,0
+env3-1,20261023_115032,Empty,0,0
+env3-1,20261023_115137,Empty,0,0
+env3-1,20261023_115243,Empty,0,0
+env3-1,20261023_115348,Empty,0,0
+env3-1,20261023_115454,Empty,0,0
+env3-1,20261023_115559,Empty,0,0
+env3-1,20261023_115705,Empty,0,0
+env3-1,20261023_115810,Empty,0,0
+env3-1,20261023_115915,Empty,0,0
+env3-1,20261023_120021,Empty,0,0
+env3-1,20261023_120126,Empty,0,0
+env3-1,20261023_120337,Empty,0,0
+env3-1,20261023_120232,Empty,0,0
+env3-1,20261023_120442,Empty,0,0
+env3-1,20261023_120548,Empty,0,0
+env3-1,20261023_120653,Empty,0,0
+env3-1,20261023_120759,Empty,0,0
+env3-1,20261023_120904,Empty,0,0
+env3-1,20261023_121010,Empty,0,0
+env3-1,20261023_121115,Empty,0,0
+env3-1,20261023_121220,Empty,0,0
+env3-1,20261023_121326,Empty,0,0
+env3-1,20261023_121432,Empty,0,0
+env3-1,20261023_121537,Empty,0,0
+env3-1,20261023_121749,Empty,0,0
+env3-1,20261023_121643,Empty,0,0
+env3-1,20261023_121855,Empty,0,0
+env3-1,20261023_122000,Empty,0,0
+env3-1,20261023_122105,Empty,0,0
+env3-1,20261023_122316,Empty,0,0
+env3-1,20261023_122210,Empty,0,0
+env3-1,20261023_122632,Empty,0,0
+env3-1,20261023_122527,Empty,0,0
+env3-1,20261023_122421,Empty,0,0
+env3-1,20261023_122737,Empty,0,0
+env3-1,20261023_122904,Empty,0,0
+env3-1,20261023_123010,Empty,0,0
+env3-1,20261023_123115,Empty,0,0
+env3-1,20261023_123221,Empty,0,0
+env3-1,20261023_123326,Empty,0,0
+env3-1,20261023_095618,Big mov,1,0
+env3-1,20261023_095513,Big mov,1,0
+env3-1,20261023_095723,Big mov,1,0
+env3-1,20261023_095829,Big mov,1,0
+env3-1,20261023_095934,Big mov,1,0
+env3-1,20261023_103943,Big mov,1,0
+env3-1,20261023_103838,Big mov,1,0
+env3-1,20261023_104300,Big mov,1,0
+env3-1,20261023_104154,Big mov,1,0
+env3-1,20261023_110626,Big mov,1,0
+env3-1,20261023_110731,Big mov,1,0
+env3-1,20261023_110521,Big mov,1,0
+env3-1,20261023_110837,Big mov,1,0
+env3-1,20261023_104049,Big mov,1,0
+env3-1,20261023_110942,Big mov,1,0
+env3-1,20261023_112809,Big mov,1,0
+env3-1,20261023_112914,Big mov,1,0
+env3-1,20261023_113020,Big mov,1,0
+env3-1,20261023_113125,Big mov,1,0
+env3-1,20261023_113231,Big mov,1,0
+env3-1,20261023_100144,Small mov,1,0
+env3-1,20261023_100354,Small mov,1,0
+env3-1,20261023_100249,Small mov,1,0
+env3-1,20261023_100500,Small mov,1,0
+env3-1,20261023_101443,Small mov,1,0
+env3-1,20261023_101200,Small mov,1,0
+env3-1,20261023_101549,Small mov,1,0
+env3-1,20261023_101800,Small mov,1,0
+env3-1,20261023_101654,Small mov,1,0
+env3-1,20261023_101905,Small mov,1,0
+env3-1,20261023_104450,Small mov,1,0
+env3-1,20261023_104556,Small mov,1,0
+env3-1,20261023_104807,Small mov,1,0
+env3-1,20261023_104701,Small mov,1,0
+env3-1,20261023_104912,Small mov,1,0
+env3-1,20261023_112041,Small mov,1,0
+env3-1,20261023_111936,Small mov,1,0
+env3-1,20261023_112147,Small mov,1,0
+env3-1,20261023_112252,Small mov,1,0
+env3-1,20261023_112358,Small mov,1,0
+env3-1,20261023_102305,Static occupancy,1,0
+env3-1,20261023_102410,Static occupancy,1,0
+env3-1,20261023_102515,Static occupancy,1,0
+env3-1,20261023_102726,Static occupancy,1,0
+env3-1,20261023_103039,Static occupancy,1,0
+env3-1,20261023_103145,Static occupancy,1,0
+env3-1,20261023_102620,Static occupancy,1,0
+env3-1,20261023_103250,Static occupancy,1,0
+env3-1,20261023_103355,Static occupancy,1,0
+env3-1,20261023_103501,Static occupancy,1,0
+env3-1,20261023_105110,Static occupancy,1,0
+env3-1,20261023_105216,Static occupancy,1,0
+env3-1,20261023_105821,Static occupancy,1,0
+env3-1,20261023_105532,Static occupancy,1,0
+env3-1,20261023_105321,Static occupancy,1,0
+env3-1,20261023_105427,Static occupancy,1,0
+env3-1,20261023_105926,Static occupancy,1,0
+env3-1,20261023_110032,Static occupancy,1,0
+env3-1,20261023_110138,Static occupancy,1,0
+env3-1,20261023_110243,Static occupancy,1,0

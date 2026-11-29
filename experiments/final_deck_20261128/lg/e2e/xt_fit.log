@@ -1,0 +1,22 @@
+15 tasks
+/home/lg_csi/ml_lab/data/e2e/run.py:39: UserWarning: The given NumPy array is not writable, and PyTorch does not support non-writable tensors. This means writing to this tensor will result in undefined behavior. You may want to copy the array to protect its data or make it writable before converting it to a tensor. This type of warning will be suppressed for the rest of this program. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/utils/tensor_numpy.cpp:213.)
+  _W["X"] = torch.from_numpy(np.ascontiguousarray(X)).cuda()
+/home/lg_csi/ml_lab/data/e2e/run.py:39: UserWarning: The given NumPy array is not writable, and PyTorch does not support non-writable tensors. This means writing to this tensor will result in undefined behavior. You may want to copy the array to protect its data or make it writable before converting it to a tensor. This type of warning will be suppressed for the rest of this program. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/utils/tensor_numpy.cpp:213.)
+  _W["X"] = torch.from_numpy(np.ascontiguousarray(X)).cuda()
+/home/lg_csi/ml_lab/data/e2e/run.py:39: UserWarning: The given NumPy array is not writable, and PyTorch does not support non-writable tensors. This means writing to this tensor will result in undefined behavior. You may want to copy the array to protect its data or make it writable before converting it to a tensor. This type of warning will be suppressed for the rest of this program. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/utils/tensor_numpy.cpp:213.)
+  _W["X"] = torch.from_numpy(np.ascontiguousarray(X)).cuda()
+1 env2+env3+env3-1 s0 ok 47 s [70 s]
+2 env1+env2+env3-1 s0 ok 48 s [71 s]
+3 env1+env3+env3-1 s0 ok 48 s [71 s]
+4 env2+env3+env3-1 s1 ok 35 s [106 s]
+5 env1+env2 s0 ok 38 s [109 s]
+6 env1+env2+env3 s0 ok 43 s [113 s]
+7 env1+env3+env3-1 s1 ok 30 s [136 s]
+8 env1+env2+env3 s1 ok 40 s [153 s]
+9 env1+env2+env3-1 s1 ok 49 s [158 s]
+10 env1+env2 s1 ok 33 s [169 s]
+11 env1+env3+env3-1 s2 ok 32 s [190 s]
+12 env2+env3+env3-1 s2 ok 39 s [192 s]
+13 env1+env2+env3-1 s2 ok 37 s [206 s]
+14 env1+env2 s2 ok 32 s [224 s]
+15 env1+env2+env3 s2 ok 41 s [231 s]

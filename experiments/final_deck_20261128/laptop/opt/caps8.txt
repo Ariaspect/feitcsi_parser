@@ -1,0 +1,8 @@
+/home/cyphy/feitcsi_parser/captures/lg_archive/20261001/20261001_151502.bin
+/home/cyphy/feitcsi_parser/captures/lg_archive/20261002/20261002_040002.bin
+/home/cyphy/feitcsi_parser/captures/20261009_112535.bin
+/home/cyphy/feitcsi_parser/captures/20261013_120426.bin
+/home/cyphy/feitcsi_parser/captures/20261013_164146.bin
+/home/cyphy/feitcsi_parser/captures/20261021_142736.bin
+/home/cyphy/feitcsi_parser/captures/20261021_164727.bin
+/home/cyphy/feitcsi_parser/captures/20261023_111259.bin

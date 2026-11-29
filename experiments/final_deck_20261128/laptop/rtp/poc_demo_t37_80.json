@@ -1,0 +1,1 @@
+{"events": [], "records": 92436, "parseFailures": 0, "duration": 557.564, "threshold": 37.0, "absenceDuration": 10.0, "numpy": "1.26.4", "python": "3.12.14", "subcarriers": {"256": 92038, "64": 398}, "variant": "80 MHz only"}

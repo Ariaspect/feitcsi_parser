@@ -1,0 +1,11 @@
+load before: 18.54 18.65 18.68 4/1171 12987
+20261001_151502 w 0.00 1core seq13pw 1.41 | 2proc seq13pw 1.00 | 1core seq15pwu 1.75 | 2proc seq15pwu 1.35
+20261002_040002 w 0.01 1core seq13pw 1.87 | 2proc seq13pw 1.32 | 1core seq15pwu 2.21 | 2proc seq15pwu 1.42
+20261009_112535 w 1.00 1core seq13pw 1.92 | 2proc seq13pw 1.37 | 1core seq15pwu 2.23 | 2proc seq15pwu 1.44
+20261013_120426 w 0.22 1core seq13pw 1.90 | 2proc seq13pw 1.32 | 1core seq15pwu 2.23 | 2proc seq15pwu 1.45
+20261013_164146 w 0.95 1core seq13pw 1.89 | 2proc seq13pw 1.31 | 1core seq15pwu 2.23 | 2proc seq15pwu 1.40
+20261021_142736 w 0.00 1core seq13pw 1.53 | 2proc seq13pw 1.06 | 1core seq15pwu 1.91 | 2proc seq15pwu 1.40
+20261021_164727 w 0.99 1core seq13pw 1.89 | 2proc seq13pw 1.33 | 1core seq15pwu 2.24 | 2proc seq15pwu 1.40
+20261023_111259 w 0.00 1core seq13pw 1.56 | 2proc seq13pw 1.07 | 1core seq15pwu 1.90 | 2proc seq15pwu 1.39
+median over captures: 1core seq13pw 1.88 | 2proc seq13pw 1.32 | 1core seq15pwu 2.22 | 2proc seq15pwu 1.40
+load after: 19.91 19.20 18.88 1/1170 14936
