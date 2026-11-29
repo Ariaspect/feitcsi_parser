@@ -1,0 +1,11 @@
+start,end,state,action
+14:15:00,14:21:00,empty,calibration
+14:21:00,14:35:00,person,free movement (large)
+14:35:00,14:50:00,person,TV (small movement)
+14:50:00,15:00:00,empty,exit
+15:00:00,15:15:00,person+fan,enter; fan on (rotating); seated small movement
+15:15:00,15:25:00,person+fan,free movement with rotating fan on (large)
+15:25:00,15:27:00,person+fan,exit leaving the rotating fan on
+15:27:00,15:40:00,empty+fan,empty room with the rotating fan left on
+15:40:00,16:05:00,person,enter; seated TV + free movement
+16:05:00,16:15:00,empty,exit

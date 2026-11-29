@@ -1,0 +1,25 @@
+load before: 18.42 18.63 18.71 2/1170 18338
+20261001_151502 w 0.00 ref 13 3.36 15 4.22 | stretch 13 1.44 15 1.77  dP 0.0
+20261002_040002 w 0.01 ref 13 4.29 15 5.17 | stretch 13 1.93 15 2.25  dP 0.0
+20261009_112535 w 1.00 ref 13 4.46 15 5.38 | stretch 13 1.97 15 2.32  dP 0.0
+20261013_120426 w 0.22 ref 13 4.36 15 5.22 | stretch 13 1.94 15 2.24  dP 0.0
+20261013_164146 w 0.95 ref 13 4.32 15 5.19 | stretch 13 1.90 15 2.26  dP 0.0
+20261021_142736 w 0.00 ref 13 3.45 15 4.34 | stretch 13 1.56 15 1.92  dP 0.0
+20261021_164727 w 0.99 ref 13 4.37 15 5.20 | stretch 13 1.93 15 2.28  dP 0.0
+20261023_111259 w 0.00 ref 13 3.59 15 4.47 | stretch 13 1.62 15 2.00  dP 0.0
+stages (median over captures, seq15pwu):
+  ref stage decode                                 0.514
+  ref stage steps + swing period                   1.050
+  ref stage plf                                    0.115
+  ref stage swing share                            0.222
+  ref stage FarSense                               1.354
+  ref stage reflection (g15_res, u_g15v)           0.622
+  ref stage breathing lines (bs)                   1.192
+  stretch stage decode                             0.232
+  stretch stage steps + swing period               0.468
+  stretch stage plf                                0.087
+  stretch stage swing share                        0.060
+  stretch stage FarSense                           0.763
+  stretch stage reflection (g15_res, u_g15v)       0.270
+  stretch stage breathing lines (bs)               0.268
+load after: 19.04 19.03 18.87 5/1172 23387

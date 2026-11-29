@@ -1,0 +1,9 @@
+rows 1246 {'env1': 270, 'env2': 442, 'env3': 275, 'env3-1': 110, 'scnC': 149}
+env1 leftovers 70 errors []
+all12 seed 0: n 892 (person 455)
+all12 seed 1: n 892 (person 455)
+all12 seed 2: n 892 (person 455)
+all12 seed 3: n 892 (person 455)
+all12 seed 4: n 892 (person 455)
+same nets as the first all12 run: True
+saved 93 arrays

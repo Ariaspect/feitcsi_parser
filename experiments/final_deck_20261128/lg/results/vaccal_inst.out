@@ -1,0 +1,111 @@
+rows 1246 {'env1': 270, 'env2': 442, 'env3': 275, 'env3-1': 110, 'scnC': 149}
+env1: minutes 340, install 5, install minutes in the 10 % floor per channel {'s025': 2, 's2': 5, 'g15_res': 4, 'sT': 4, 'u_g15v': 2, 'pk_w': 1, 'bs_w': 3}
+env2: minutes 552, install 5, install minutes in the 10 % floor per channel {'s025': 0, 's2': 0, 'g15_res': 0, 'sT': 0, 'u_g15v': 0, 'pk_w': 2, 'bs_w': 0}
+env3: minutes 275, install 5, install minutes in the 10 % floor per channel {'s025': 5, 's2': 5, 'g15_res': 5, 'sT': 5, 'u_g15v': 5, 'pk_w': 1, 'bs_w': 0}
+env3-1: minutes 110, install 5, install minutes in the 10 % floor per channel {'s025': 0, 's2': 0, 'g15_res': 0, 'sT': 0, 'u_g15v': 0, 'pk_w': 3, 'bs_w': 2}
+trained 1/25
+trained 2/25
+trained 3/25
+trained 4/25
+trained 5/25
+trained 6/25
+trained 7/25
+trained 8/25
+trained 9/25
+trained 10/25
+trained 11/25
+trained 12/25
+trained 13/25
+trained 14/25
+trained 15/25
+trained 16/25
+trained 17/25
+trained 18/25
+trained 19/25
+trained 20/25
+trained 21/25
+trained 22/25
+trained 23/25
+trained 24/25
+trained 25/25
+
+== 1-min LOEO, single
+         KPI#1                                                  KPI#2                                                     전체                                               
+method current old floor (install out) new floor (install in) current old floor (install out) new floor (install in) current old floor (install out) new floor (install in)
+room                                                                                                                                                                       
+env1     100.0                   100.0                  100.0    81.9                    81.9                   81.2    89.1                    89.1                   88.7
+env2      97.9                    98.6                   98.6    93.6                    95.2                   97.6    95.9                    97.0                   98.1
+env3      97.1                    99.0                   99.0    84.4                    90.6                   90.0    89.4                    94.0                   93.6
+env3-1    99.0                    84.8                   83.8     NaN                     NaN                    NaN    99.0                    84.8                   83.8
+전체        98.5                    95.9                   95.7    86.1                    88.8                   89.0    92.4                    92.4                   92.4
+method            current  old floor (install out)  new floor (install in)
+grp                                                                       
+empty                98.3                    100.0                   100.0
+machine + person     90.2                     92.9                    90.7
+machine only         90.0                     82.5                    85.8
+person               98.6                     93.2                    92.9
+vacuum + person      97.5                     90.0                    87.5
+vacuum only          55.0                     85.0                    90.0
+
+== 1-min LOEO, mean5
+         KPI#1                                                  KPI#2                                                     전체                                               
+method current old floor (install out) new floor (install in) current old floor (install out) new floor (install in) current old floor (install out) new floor (install in)
+room                                                                                                                                                                       
+env1     100.0                   100.0                  100.0    81.2                    83.1                   80.6    88.7                    89.8                   88.3
+env2      92.4                    98.6                   98.6    93.6                    92.0                   94.4    93.0                    95.6                   96.7
+env3      99.0                    98.1                   98.1    87.5                    90.0                   90.0    92.1                    93.2                   93.2
+env3-1    97.1                    84.8                   84.8     NaN                     NaN                    NaN    97.1                    84.8                   84.8
+전체        96.7                    95.7                   95.7    87.0                    88.1                   87.9    91.9                    91.9                   91.8
+method            current  old floor (install out)  new floor (install in)
+grp                                                                       
+empty                98.3                     98.9                    98.9
+machine + person     87.1                     91.6                    91.1
+machine only         95.0                     83.3                    84.2
+person               95.7                     93.6                    93.6
+vacuum + person     100.0                     90.0                    90.0
+vacuum only          61.7                     83.3                    81.7
+
+== Day 1
+model                 single                                                  mean5                                               
+method               current old floor (install out) new floor (install in) current old floor (install out) new floor (install in)
+col                                                                                                                               
+KPI#1                   96.6                    77.0                   77.1    92.7                    74.0                   73.8
+KPI#2                   97.9                    69.2                   69.0    96.4                    52.7                   49.4
+전체                      97.2                    73.3                   73.3    94.5                    63.9                   62.2
+13:23~14:02 2명          94.5                    71.7                   71.7    88.2                    70.2                   70.2
+14:02~14:08 1명 (누움)    100.0                   100.0                  100.0   100.0                   100.0                  100.0
+14:08~14:21 빈방          98.6                   100.0                  100.0    99.3                   100.0                  100.0
+14:21~14:36 1명          96.4                    54.8                   54.8    89.9                    54.2                   54.2
+14:36~14:46 2명         100.0                    92.6                   93.5   100.0                    75.9                   74.1
+14:46~14:51 2명 + 실링팬    97.9                    52.1                   52.1    91.7                    29.2                   20.8
+14:51~14:57 빈방 + 실링팬    96.7                    95.0                   95.0    96.7                    95.0                   95.0
+14:57~16:01 2명 + 실링팬    97.9                    69.0                   68.8    96.7                    51.4                   48.1
+
+== Day 2
+model                       single                                                  mean5                                               
+method                     current old floor (install out) new floor (install in) current old floor (install out) new floor (install in)
+col                                                                                                                                     
+KPI#1                         99.5                    97.8                   98.0   100.0                    94.1                   93.9
+KPI#2                         83.1                    90.7                   90.7    88.0                    90.0                   90.0
+전체                            90.6                    93.9                   94.0    93.5                    91.9                   91.8
+14:21~14:35 1명, 걸어다님         100.0                    91.3                   92.2   100.0                    76.7                   75.7
+14:35~14:50 1명, TV 시청        100.0                   100.0                  100.0   100.0                   100.0                  100.0
+14:50~15:00 빈방                98.1                   100.0                  100.0   100.0                   100.0                  100.0
+15:00~15:15 1명 앉음 + 회전 선풍기    99.4                    92.9                   92.9    98.8                    90.5                   89.9
+15:15~15:27 1명 걸음 + 회전 선풍기   100.0                    91.7                   91.7    99.2                    88.6                   88.6
+15:27~15:40 빈방 + 회전 선풍기       45.1                    90.3                   90.3    64.6                    97.2                   97.2
+15:40~15:45 1명, TV 시청        100.0                   100.0                  100.0   100.0                   100.0                  100.0
+
+== demo
+model             single                                                  mean5                                               
+method           current old floor (install out) new floor (install in) current old floor (install out) new floor (install in)
+col                                                                                                                           
+KPI#1               95.9                    81.6                   81.6    95.9                    67.3                   69.4
+KPI#2               95.8                    95.8                   95.8    97.9                   100.0                  100.0
+전체                  95.9                    88.7                   88.7    96.9                    83.5                   84.5
+0:00~1:30 빈방        88.9                    72.2                   72.2    88.9                    72.2                   72.2
+1:30~2:30 걸어다님     100.0                    66.7                   66.7   100.0                    33.3                   41.7
+2:30~4:00 앉아 있기    100.0                   100.0                  100.0   100.0                    83.3                   83.3
+4:00~5:30 사람+선풍기   100.0                   100.0                  100.0   100.0                   100.0                  100.0
+5:30~5:40 퇴실       100.0                   100.0                  100.0   100.0                   100.0                  100.0
+5:40~8:00 빈방+선풍기    93.1                    93.1                   93.1    96.6                   100.0                  100.0
