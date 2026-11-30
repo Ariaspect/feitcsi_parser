@@ -1,0 +1,12 @@
+some avg10=3.09 avg60=3.09 avg300=3.53 total=28255923
+20261001_151502 60s total base 1.437 cropmin 1.439 (fwd 2.3 vs 4.3 ms) | 30s total base 0.579 cropmin 0.581 (fwd 1.4 vs 3.0 ms)
+20261002_040002 60s total base 1.869 cropmin 1.872 (fwd 2.1 vs 4.2 ms) | 30s total base 0.655 cropmin 0.656 (fwd 1.5 vs 3.0 ms)
+20261009_112535 60s total base 1.926 cropmin 1.928 (fwd 2.4 vs 4.2 ms) | 30s total base 0.673 cropmin 0.675 (fwd 1.4 vs 3.0 ms)
+20261013_120426 60s total base 1.874 cropmin 1.876 (fwd 2.1 vs 4.1 ms) | 30s total base 0.616 cropmin 0.618 (fwd 1.5 vs 2.9 ms)
+20261013_164146 60s total base 1.877 cropmin 1.879 (fwd 2.2 vs 4.2 ms) | 30s total base 0.648 cropmin 0.649 (fwd 1.5 vs 2.9 ms)
+20261021_142736 60s total base 1.553 cropmin 1.555 (fwd 2.1 vs 4.2 ms) | 30s total base 0.608 cropmin 0.610 (fwd 1.6 vs 3.0 ms)
+20261021_164727 60s total base 1.900 cropmin 1.902 (fwd 2.2 vs 4.3 ms) | 30s total base 0.656 cropmin 0.658 (fwd 1.5 vs 3.0 ms)
+20261023_111259 60s total base 1.577 cropmin 1.579 (fwd 2.1 vs 4.2 ms) | 30s total base 0.599 cropmin 0.601 (fwd 1.5 vs 3.0 ms)
+MEDIAN {"index": 0.0916, "60 series": 1.7709, "60 fwd base": 0.0021, "60 fwd cropmin": 0.0042, "60 total base": 1.8717, "60 total cropmin": 1.8739, "30 series": 0.5358, "30 fwd base": 0.0015, "30 fwd cropmin": 0.003, "30 total base": 0.6321, "30 total cropmin": 0.6335}
+ 08:21:33 up 7 min,  0 user,  load average: 17.41, 13.52, 6.77
+some avg10=3.24 avg60=3.15 avg300=3.47 total=30327860

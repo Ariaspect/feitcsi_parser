@@ -5,10 +5,11 @@ already reads (its own board stream, or a running capture's file) instead of in 
 
 * every frame the monitor reads is decoded once into a ``stream_phys.FrameRing``;
 * every ``HOP_S`` the window ending ``LAG_MS`` before the newest frame -- what a one-minute capture was in training --
-  is judged by both models: ``tfm_phys_fast.series_grid`` + calibration + the 5-seed mean P (> 0.5: occupied);
+  is judged by both models: ``tfm_phys_fast.series_grid`` + calibration + ``tfm_phys.predict`` (> 0.5: occupied) --
+  13F the final model (one net, seed 3, P = the smallest of the four 40-s crops), 15F the 5-seed mean;
 * calibration = the room's install reference: the first ``INSTALL_MINUTES`` non-overlapping complete windows after
   "install" is pressed (the room must be empty then), kept in ``REF_PATH`` across restarts;
-* the weights are the ``FOLD`` fold, trained on env1 + env2 only.
+* the weights are the ``FOLD`` fold, trained on env1 + env2 only (13F: ``tfm_deck.npz``'s scnC net).
 
 A judgment equals ``tfm_phys_fast.series`` on a one-minute capture holding the same frames (stream_phys docstring).
 """

@@ -1436,7 +1436,7 @@
   },
   "p_match": null
  },
- "generated": "2026-11-15",
+ "generated": "2026-11-30",
  "board": {
   "machine": "board (LG webOS TV SoC, aarch64, one core: taskset -c 3) (python 3.12.12, numpy 1.26.4, cores [3])",
   "note": "Series by backend.tfm_phys_fast (the tab's, since 2026-11-15): the same values as tfm_phys.series ('reference arithmetic', timed alongside; P equal) -- 1,426 windows checked, P within 1.3e-11, no verdict changes. The board's numpy has no BLAS and no SIMD. loadavg 18-19 (TV services, CPU mostly idle).",
@@ -1766,5 +1766,62 @@
    "calibrate + forward base": 0.00825974001782015
   },
   "p_match": "P vs lg on the same 8 windows: max |\u0394P| seq13pw 1.1e-09, seq15pwu 4.3e-09, seq17 2.6e-09."
+ },
+ "final": {
+  "verify": {
+   "windows": 2782,
+   "environment_rows": {
+    "n": 905,
+    "max_abs_dp_crop_min": 1.8934132373082946e-07,
+    "max_abs_dp_full_window": 1.4919724888873276e-07,
+    "verdict_flips": 0
+   },
+   "day1_windows": {
+    "n": 1877,
+    "max_abs_dp_crop_min": 7.785394370296572e-07,
+    "max_abs_dp_full_window": 1.0916929695792277e-06,
+    "verdict_flips": 0
+   },
+   "accuracy": {
+    "env1": {
+     "kpi1": 100.0,
+     "kpi2": 81.875,
+     "all": 89.0566,
+     "n": 265
+    },
+    "env2": {
+     "kpi1": 94.4828,
+     "kpi2": 94.4,
+     "all": 94.4444,
+     "n": 270
+    },
+    "env3": {
+     "kpi1": 100.0,
+     "kpi2": 89.375,
+     "all": 93.5849,
+     "n": 265
+    },
+    "env3-1": {
+     "kpi1": 97.1429,
+     "kpi2": null,
+     "all": 97.1429,
+     "n": 105
+    },
+    "env1-3": {
+     "kpi1": 97.7465,
+     "kpi2": 88.0899,
+     "all": 92.375,
+     "n": 800
+    }
+   }
+  },
+  "board": {
+   "machine": "LG O26 board (TV SoC), one core (taskset 3) (python 3.12.12, numpy 1.26.4, cores [3])",
+   "note": "8 one-minute captures x 3 repetitions, median per capture then over the captures; the Realtime stream running; scripts/bench_deck_board.py on the committed backend (2026-11-30). A second run gave the same 1.885 s.",
+   "total_s": 1.8849046500004079,
+   "total_full_window_s": 1.882234210000206,
+   "forward_ms": 4.742079999914495,
+   "forward_full_window_ms": 1.8441699999129924
+  }
  }
 }

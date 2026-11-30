@@ -1,0 +1,241 @@
+realtime stopped 12:25:32
+tv: "appId":"com.webos.app.home", "state":"ScreenSaver"
+== C_cm (cropmin) 12:25:32
+started 18734
+board clean
+08:25:34 board: AP ASUS_00_5G 5240.0 MHz -58 dBm
+08:25:34 board: stimulus 192.168.51.1 every 0.02s, streaming 1200s
+### C_cm (151 samples, 304 s)
+CPU % of 4 cores: mean 18.5, p95 31.6, max 34.6; per core cpu0 13.2, cpu1 12.6, cpu2 19.8, cpu3 28.0
+load1 16.76, running 2.56, PSI cpu some 4.14 %, PSI mem some 0.01 %, freq 1600 MHz, wlan rx 0.04 / tx 0.04 Mbit/s
+RAM used mean 1441 max 1496 MB, available min 681 MB, swap 7 MB, shmem 96 MB
+groups: tv_other cpu 43.2% rss 1216 MB (361 procs); ours cpu 30.7% rss 62 MB (4 procs); load cpu 0.4% rss 2 MB (2 procs); video cpu 0.1% rss 216 MB (7 procs)
+top CPU:
+   30.0%  rss   60.9 MB  [ours] 18734 python3 python3 -W ignore /tmp/bench_cm/cm_stream_run.py --out /var/csi/stream
+   13.1%  rss  106.7 MB  [tv_other] 10117 fapp.screensave /usr/bin/flutter-client -i com.webos.app.screensaver {"parameters":{},
+    8.1%  rss   60.1 MB  [tv_other] 2375 surface-manager /usr/bin/surface-manager --socket=wayland-0 -c/usr/share/weston/weston
+    4.2%  rss   21.6 MB  [tv_other] 2690 pqcontroller /usr/sbin/pqcontroller
+    3.6%  rss   15.7 MB  [tv_other] 5722 wmpChart-profil /usr/bin/python3 /usr/sbin/wmpChart.py -r profile -i 2 -l 2 -o /var/lo
+    1.9%  rss    6.3 MB  [tv_other] 1 systemd /sbin/init bdopt_enabled bdopt_default dynamic_partition cmdEnd
+    1.3%  rss    0.0 MB  [tv_other] 2487 mali-gpuq-kthread 
+    1.2%  rss    8.8 MB  [tv_other] 3138 micomservice /usr/sbin/micomservice
+sched 18734 python3 -W ignore /tmp/bench_cm/cm_stream_run.py -: cpu 30.0%, runqueue wait 7.9 ms/s (0.03 per ms run), 2 threads, PSS 59 MB, private 58 MB
+sched 18747 /bin/sh /var/csi/csi_stream.sh 1200 0.02: cpu 0.0%, runqueue wait 0.0 ms/s (0.00 per ms run), 1 threads, PSS 0 MB, private 0 MB
+sched 19325 sh -c echo sample_start $(date +%s) > /var/csi/str: cpu 0.0%, runqueue wait 0.0 ms/s (0.00 per ms run), 1 threads, PSS 0 MB, private 0 MB
+sched 19327 /bin/sh /tmp/board_sample2.sh /tmp/perf_C_cm.txt 1: cpu 0.4%, runqueue wait 7.8 ms/s (2.10 per ms run), 1 threads, PSS 0 MB, private 0 MB
+sched 2375 /usr/bin/surface-manager --socket=wayland-0 -c/usr: cpu 8.1%, runqueue wait 21.0 ms/s (0.26 per ms run), 16 threads, PSS 43 MB, private 41 MB
+sched 2894 /usr/sbin/starfish-media-pipeline pipeline_process: cpu 0.0%, runqueue wait 0.0 ms/s (0.00 per ms run), 6 threads, PSS 7 MB, private 7 MB
+sched 4000 /usr/palm/services/com.palm.webappmgr/bin/WebAppMg: cpu 0.0%, runqueue wait 66.2 ms/s (149.18 per ms run), 32 threads, PSS 46 MB, private 38 MB
+sched 4920 /usr/palm/services/com.palm.webappmgr/bin/WebAppMg: cpu 0.0%, runqueue wait 0.0 ms/s (0.00 per ms run), 4 threads, PSS 8 MB, private 1 MB
+sched 7983 /usr/palm/services/com.palm.webappmgr/bin/WebAppMg: cpu 0.0%, runqueue wait 0.0 ms/s (0.35 per ms run), 11 threads, PSS 17 MB, private 11 MB
+sched 7989 /usr/palm/services/com.palm.webappmgr/bin/WebAppMg: cpu 0.0%, runqueue wait 0.0 ms/s (0.28 per ms run), 11 threads, PSS 40 MB, private 33 MB
+hops in window 63, judged 63, span 316 s -> expected 63 hops
+judgment total s: median 1.42, p95 1.85, max 1.90; > 5 s: 0.0 %
+stages median s: FarSense 0.267, breathing lines (bs) 0.101, decode 0.021, ingest 0.029, judge 0.005, plf 0.087, reflection (g15_res, u_g15v) 0.275, steps + swing period 0.371, swing share 0.058, window 0.138
+hop interval s: median 5.00, max 5.01
+stream frames/s per hop: median 43.3, p5 41.2, min 39.9; frames in the 61 s window: median 2588 (42.4 /s)
+P median 0.956; ring 13.5 MB
+JSON {"n": 63, "t_med": 1.4178, "t_p95": 1.84637, "t_max": 1.8972, "over5": 0.0, "fps_med": 43.296645437092096, "fps_p5": 41.19594389712202, "win_fps": 42.42622950819672, "gap_max": 5.008213758468628, "stages": {"FarSense": 0.2668, "breathing lines (bs)": 0.1005, "decode": 0.0205, "ingest": 0.0289, "judge": 0.0046, "plf": 0.0867, "reflection (g15_res, u_g15v)": 0.275, "steps + swing period": 0.3714, "swing share": 0.0584, "window": 0.1375}}
+== C_base (base) 12:32:43
+started 28670
+board clean
+08:32:45 board: AP ASUS_00_5G 5240.0 MHz -58 dBm
+08:32:45 board: stimulus 192.168.51.1 every 0.02s, streaming 1200s
+### C_base (151 samples, 304 s)
+CPU % of 4 cores: mean 19.8, p95 32.2, max 37.4; per core cpu0 16.3, cpu1 14.4, cpu2 26.9, cpu3 21.2
+load1 16.96, running 2.46, PSI cpu some 4.24 %, PSI mem some 0.01 %, freq 1600 MHz, wlan rx 0.04 / tx 0.04 Mbit/s
+RAM used mean 1443 max 1521 MB, available min 656 MB, swap 10 MB, shmem 94 MB
+groups: tv_other cpu 44.0% rss 1217 MB (361 procs); video cpu 0.1% rss 216 MB (7 procs); ours cpu 34.7% rss 50 MB (4 procs); load cpu 0.4% rss 2 MB (2 procs)
+top CPU:
+   33.8%  rss   48.3 MB  [ours] 28670 python3 python3 -W ignore /tmp/bench_cm/cm_stream_run.py --out /var/csi/stream
+   13.3%  rss  106.8 MB  [tv_other] 10117 fapp.screensave /usr/bin/flutter-client -i com.webos.app.screensaver {"parameters":{},
+    8.2%  rss   59.8 MB  [tv_other] 2375 surface-manager /usr/bin/surface-manager --socket=wayland-0 -c/usr/share/weston/weston
+    4.2%  rss   21.6 MB  [tv_other] 2690 pqcontroller /usr/sbin/pqcontroller
+    3.7%  rss   15.7 MB  [tv_other] 5722 wmpChart-profil /usr/bin/python3 /usr/sbin/wmpChart.py -r profile -i 2 -l 2 -o /var/lo
+    1.9%  rss    6.3 MB  [tv_other] 1 systemd /sbin/init bdopt_enabled bdopt_default dynamic_partition cmdEnd
+    1.3%  rss    0.0 MB  [tv_other] 2487 mali-gpuq-kthread 
+    1.2%  rss    8.8 MB  [tv_other] 3138 micomservice /usr/sbin/micomservice
+sched 2375 /usr/bin/surface-manager --socket=wayland-0 -c/usr: cpu 8.2%, runqueue wait 21.9 ms/s (0.27 per ms run), 16 threads, PSS 43 MB, private 41 MB
+sched 28670 python3 -W ignore /tmp/bench_cm/cm_stream_run.py -: cpu 33.8%, runqueue wait 8.4 ms/s (0.02 per ms run), 2 threads, PSS 47 MB, private 46 MB
+sched 28681 /bin/sh /var/csi/csi_stream.sh 1200 0.02: cpu 0.0%, runqueue wait 0.0 ms/s (0.00 per ms run), 1 threads, PSS 0 MB, private 0 MB
+sched 2894 /usr/sbin/starfish-media-pipeline pipeline_process: cpu 0.0%, runqueue wait 0.0 ms/s (0.00 per ms run), 6 threads, PSS 7 MB, private 7 MB
+sched 29250 sh -c echo sample_start $(date +%s) > /var/csi/str: cpu 0.0%, runqueue wait 0.0 ms/s (0.00 per ms run), 1 threads, PSS 0 MB, private 0 MB
+sched 29252 /bin/sh /tmp/board_sample2.sh /tmp/perf_C_base.txt: cpu 0.4%, runqueue wait 1.5 ms/s (0.40 per ms run), 1 threads, PSS 0 MB, private 0 MB
+sched 4000 /usr/palm/services/com.palm.webappmgr/bin/WebAppMg: cpu 0.0%, runqueue wait 0.1 ms/s (0.30 per ms run), 32 threads, PSS 46 MB, private 38 MB
+sched 4920 /usr/palm/services/com.palm.webappmgr/bin/WebAppMg: cpu 0.0%, runqueue wait 0.0 ms/s (0.00 per ms run), 4 threads, PSS 8 MB, private 1 MB
+sched 7983 /usr/palm/services/com.palm.webappmgr/bin/WebAppMg: cpu 0.0%, runqueue wait 12.9 ms/s (199.41 per ms run), 11 threads, PSS 17 MB, private 11 MB
+sched 7989 /usr/palm/services/com.palm.webappmgr/bin/WebAppMg: cpu 0.0%, runqueue wait 0.0 ms/s (1.30 per ms run), 11 threads, PSS 40 MB, private 33 MB
+hops in window 64, judged 64, span 317 s -> expected 63 hops
+judgment total s: median 1.62, p95 2.09, max 2.15; > 5 s: 0.0 %
+stages median s: FarSense 0.264, breathing lines (bs) 0.128, decode 0.023, ingest 0.030, judge 0.002, plf 0.098, reflection (g15_res, u_g15v) 0.300, steps + swing period 0.462, swing share 0.066, window 0.145
+hop interval s: median 5.00, max 5.01
+stream frames/s per hop: median 46.4, p5 43.2, min 41.6; frames in the 61 s window: median 2734 (44.8 /s)
+P median 0.983; ring 14.2 MB
+JSON {"n": 64, "t_med": 1.61875, "t_p95": 2.092005, "t_max": 2.1457, "over5": 0.0, "fps_med": 46.41850850907101, "fps_p5": 43.24543290552263, "win_fps": 44.82786885245902, "gap_max": 5.007014036178589, "stages": {"FarSense": 0.2639, "breathing lines (bs)": 0.1279, "decode": 0.0233, "ingest": 0.030100000000000002, "judge": 0.0021, "plf": 0.09845000000000001, "reflection (g15_res, u_g15v)": 0.2997, "steps + swing period": 0.4623, "swing share": 0.0655, "window": 0.14535}}
+=== level L4: 4 cpu + 0 mem workers 12:39:56 tv: "appId":"com.webos.app.home", "state":"ScreenSaver"
+started 4 workers
+== S_L4_cm (cropmin) 12:40:17
+started 7281
+board clean
+08:40:20 board: AP ASUS_00_5G 5240.0 MHz -60 dBm
+08:40:20 board: stimulus 192.168.51.1 every 0.02s, streaming 1200s
+### S_L4_cm (91 samples, 185 s)
+CPU % of 4 cores: mean 99.9, p95 100.0, max 100.0; per core cpu0 99.9, cpu1 99.9, cpu2 99.9, cpu3 99.9
+load1 21.72, running 7.68, PSI cpu some 39.76 %, PSI mem some 0.12 %, freq 1600 MHz, wlan rx 0.04 / tx 0.04 Mbit/s
+RAM used mean 1491 max 1561 MB, available min 616 MB, swap 26 MB, shmem 79 MB
+groups: tv_other cpu 45.8% rss 1217 MB (362 procs); video cpu 0.1% rss 215 MB (7 procs); load cpu 311.5% rss 70 MB (6 procs); ours cpu 35.6% rss 74 MB (4 procs)
+top CPU:
+   78.4%  rss   16.9 MB  [load] 7157 python3 python3 /var/csi/stream/perf/load_worker.py cpu /var/csi/stream/perf/l
+   78.1%  rss   16.9 MB  [load] 7158 python3 python3 /var/csi/stream/perf/load_worker.py cpu /var/csi/stream/perf/l
+   77.7%  rss   16.9 MB  [load] 7156 python3 python3 /var/csi/stream/perf/load_worker.py cpu /var/csi/stream/perf/l
+   76.8%  rss   16.9 MB  [load] 7159 python3 python3 /var/csi/stream/perf/load_worker.py cpu /var/csi/stream/perf/l
+   34.9%  rss   72.4 MB  [ours] 7281 python3 python3 -W ignore /tmp/bench_cm/cm_stream_run.py --out /var/csi/stream
+   13.7%  rss  108.3 MB  [tv_other] 10117 fapp.screensave /usr/bin/flutter-client -i com.webos.app.screensaver {"parameters":{},
+    8.6%  rss   58.5 MB  [tv_other] 2375 surface-manager /usr/bin/surface-manager --socket=wayland-0 -c/usr/share/weston/weston
+    4.8%  rss   21.6 MB  [tv_other] 2690 pqcontroller /usr/sbin/pqcontroller
+sched 2375 /usr/bin/surface-manager --socket=wayland-0 -c/usr: cpu 8.6%, runqueue wait 117.7 ms/s (1.37 per ms run), 16 threads, PSS 41 MB, private 40 MB
+sched 2894 /usr/sbin/starfish-media-pipeline pipeline_process: cpu 0.0%, runqueue wait 0.0 ms/s (0.00 per ms run), 6 threads, PSS 7 MB, private 7 MB
+sched 4000 /usr/palm/services/com.palm.webappmgr/bin/WebAppMg: cpu 0.0%, runqueue wait 975.3 ms/s (1993.02 per ms run), 32 threads, PSS 46 MB, private 38 MB
+sched 4920 /usr/palm/services/com.palm.webappmgr/bin/WebAppMg: cpu 0.0%, runqueue wait 0.0 ms/s (0.00 per ms run), 4 threads, PSS 8 MB, private 1 MB
+sched 7156 python3 /var/csi/stream/perf/load_worker.py cpu /v: cpu 77.6%, runqueue wait 223.2 ms/s (0.29 per ms run), 1 threads, PSS 12 MB, private 11 MB
+sched 7157 python3 /var/csi/stream/perf/load_worker.py cpu /v: cpu 78.4%, runqueue wait 215.4 ms/s (0.27 per ms run), 1 threads, PSS 12 MB, private 11 MB
+sched 7158 python3 /var/csi/stream/perf/load_worker.py cpu /v: cpu 78.1%, runqueue wait 218.8 ms/s (0.28 per ms run), 1 threads, PSS 12 MB, private 11 MB
+sched 7159 python3 /var/csi/stream/perf/load_worker.py cpu /v: cpu 76.8%, runqueue wait 231.1 ms/s (0.30 per ms run), 1 threads, PSS 12 MB, private 11 MB
+sched 7281 python3 -W ignore /tmp/bench_cm/cm_stream_run.py -: cpu 34.9%, runqueue wait 199.1 ms/s (0.57 per ms run), 2 threads, PSS 69 MB, private 68 MB
+sched 7319 /bin/sh /var/csi/csi_stream.sh 1200 0.02: cpu 0.0%, runqueue wait 0.0 ms/s (0.00 per ms run), 1 threads, PSS 0 MB, private 0 MB
+sched 7784 sh -c echo sample_start $(date +%s) > /var/csi/str: cpu 0.0%, runqueue wait 0.0 ms/s (0.00 per ms run), 1 threads, PSS 0 MB, private 0 MB
+sched 7786 /bin/sh /tmp/board_sample2.sh /tmp/perf_S_L4_cm.tx: cpu 0.5%, runqueue wait 8.6 ms/s (1.69 per ms run), 1 threads, PSS 0 MB, private 0 MB
+sched 7983 /usr/palm/services/com.palm.webappmgr/bin/WebAppMg: cpu 0.0%, runqueue wait 0.1 ms/s (1.39 per ms run), 11 threads, PSS 17 MB, private 11 MB
+sched 7989 /usr/palm/services/com.palm.webappmgr/bin/WebAppMg: cpu 0.0%, runqueue wait 0.1 ms/s (3.80 per ms run), 11 threads, PSS 40 MB, private 33 MB
+hops in window 42, judged 42, span 211 s -> expected 42 hops
+judgment total s: median 2.64, p95 3.43, max 4.07; > 5 s: 0.0 %
+stages median s: FarSense 0.471, breathing lines (bs) 0.287, decode 0.035, ingest 0.069, judge 0.007, plf 0.135, reflection (g15_res, u_g15v) 0.485, steps + swing period 0.687, swing share 0.089, window 0.300
+hop interval s: median 5.00, max 5.03
+stream frames/s per hop: median 46.7, p5 45.7, min 45.2; frames in the 61 s window: median 2788 (45.7 /s)
+P median 0.893; ring 14.3 MB
+JSON {"n": 42, "t_med": 2.6355, "t_p95": 3.433704999999999, "t_max": 4.0729, "over5": 0.0, "fps_med": 46.68366659087947, "fps_p5": 45.726744392806765, "win_fps": 45.704918032786885, "gap_max": 5.029272556304932, "stages": {"FarSense": 0.4714, "breathing lines (bs)": 0.2875, "decode": 0.035250000000000004, "ingest": 0.0691, "judge": 0.0069, "plf": 0.1352, "reflection (g15_res, u_g15v)": 0.48525, "steps + swing period": 0.6871, "swing share": 0.08895, "window": 0.29964999999999997}}
+== S_L4_base (base) 12:45:22
+started 16012
+board clean
+08:45:25 board: AP ASUS_00_5G 5240.0 MHz -58 dBm
+08:45:25 board: stimulus 192.168.51.1 every 0.02s, streaming 1200s
+### S_L4_base (91 samples, 185 s)
+CPU % of 4 cores: mean 99.9, p95 100.0, max 100.0; per core cpu0 99.9, cpu1 99.9, cpu2 99.9, cpu3 99.8
+load1 21.76, running 7.59, PSI cpu some 39.54 %, PSI mem some 0.01 %, freq 1600 MHz, wlan rx 0.03 / tx 0.03 Mbit/s
+RAM used mean 1505 max 1548 MB, available min 628 MB, swap 31 MB, shmem 76 MB
+groups: tv_other cpu 45.2% rss 1210 MB (362 procs); ours cpu 36.1% rss 50 MB (5 procs); load cpu 310.9% rss 69 MB (5 procs); video cpu 0.1% rss 215 MB (7 procs)
+top CPU:
+   78.4%  rss   16.9 MB  [load] 7157 python3 python3 /var/csi/stream/perf/load_worker.py cpu /var/csi/stream/perf/l
+   77.8%  rss   16.9 MB  [load] 7156 python3 python3 /var/csi/stream/perf/load_worker.py cpu /var/csi/stream/perf/l
+   77.4%  rss   16.9 MB  [load] 7159 python3 python3 /var/csi/stream/perf/load_worker.py cpu /var/csi/stream/perf/l
+   76.8%  rss   16.9 MB  [load] 7158 python3 python3 /var/csi/stream/perf/load_worker.py cpu /var/csi/stream/perf/l
+   35.5%  rss   47.4 MB  [ours] 16012 python3 python3 -W ignore /tmp/bench_cm/cm_stream_run.py --out /var/csi/stream
+   13.8%  rss  107.3 MB  [tv_other] 10117 fapp.screensave /usr/bin/flutter-client -i com.webos.app.screensaver {"parameters":{},
+    8.6%  rss   58.4 MB  [tv_other] 2375 surface-manager /usr/bin/surface-manager --socket=wayland-0 -c/usr/share/weston/weston
+    4.7%  rss   21.6 MB  [tv_other] 2690 pqcontroller /usr/sbin/pqcontroller
+sched 16012 python3 -W ignore /tmp/bench_cm/cm_stream_run.py -: cpu 35.5%, runqueue wait 187.0 ms/s (0.53 per ms run), 2 threads, PSS 42 MB, private 41 MB
+sched 16025 /bin/sh /var/csi/csi_stream.sh 1200 0.02: cpu 0.0%, runqueue wait 0.0 ms/s (0.00 per ms run), 1 threads, PSS 0 MB, private 0 MB
+sched 16435 sh -c echo sample_start $(date +%s) > /var/csi/str: cpu 0.0%, runqueue wait 0.0 ms/s (0.00 per ms run), 1 threads, PSS 0 MB, private 0 MB
+sched 16437 /bin/sh /tmp/board_sample2.sh /tmp/perf_S_L4_base.: cpu 0.5%, runqueue wait 8.0 ms/s (1.57 per ms run), 1 threads, PSS 0 MB, private 0 MB
+sched 2375 /usr/bin/surface-manager --socket=wayland-0 -c/usr: cpu 8.6%, runqueue wait 112.9 ms/s (1.31 per ms run), 16 threads, PSS 41 MB, private 39 MB
+sched 2894 /usr/sbin/starfish-media-pipeline pipeline_process: cpu 0.0%, runqueue wait 0.0 ms/s (0.00 per ms run), 6 threads, PSS 7 MB, private 7 MB
+sched 4000 /usr/palm/services/com.palm.webappmgr/bin/WebAppMg: cpu 0.0%, runqueue wait 0.5 ms/s (0.97 per ms run), 32 threads, PSS 46 MB, private 38 MB
+sched 4920 /usr/palm/services/com.palm.webappmgr/bin/WebAppMg: cpu 0.0%, runqueue wait 0.0 ms/s (0.00 per ms run), 4 threads, PSS 8 MB, private 1 MB
+sched 7156 python3 /var/csi/stream/perf/load_worker.py cpu /v: cpu 77.8%, runqueue wait 218.7 ms/s (0.28 per ms run), 1 threads, PSS 12 MB, private 11 MB
+sched 7157 python3 /var/csi/stream/perf/load_worker.py cpu /v: cpu 78.4%, runqueue wait 212.1 ms/s (0.27 per ms run), 1 threads, PSS 12 MB, private 11 MB
+sched 7158 python3 /var/csi/stream/perf/load_worker.py cpu /v: cpu 76.8%, runqueue wait 228.2 ms/s (0.30 per ms run), 1 threads, PSS 12 MB, private 11 MB
+sched 7159 python3 /var/csi/stream/perf/load_worker.py cpu /v: cpu 77.4%, runqueue wait 222.0 ms/s (0.29 per ms run), 1 threads, PSS 12 MB, private 11 MB
+sched 7983 /usr/palm/services/com.palm.webappmgr/bin/WebAppMg: cpu 0.0%, runqueue wait 0.1 ms/s (0.89 per ms run), 11 threads, PSS 17 MB, private 11 MB
+sched 7989 /usr/palm/services/com.palm.webappmgr/bin/WebAppMg: cpu 0.0%, runqueue wait 11.8 ms/s (330.65 per ms run), 11 threads, PSS 40 MB, private 33 MB
+hops in window 42, judged 42, span 210 s -> expected 42 hops
+judgment total s: median 2.55, p95 3.32, max 3.75; > 5 s: 0.0 %
+stages median s: FarSense 0.635, breathing lines (bs) 0.262, decode 0.030, ingest 0.067, judge 0.002, plf 0.119, reflection (g15_res, u_g15v) 0.435, steps + swing period 0.674, swing share 0.081, window 0.272
+hop interval s: median 5.00, max 5.02
+stream frames/s per hop: median 43.0, p5 40.0, min 38.7; frames in the 61 s window: median 2570 (42.1 /s)
+P median 0.582; ring 13.2 MB
+JSON {"n": 42, "t_med": 2.54885, "t_p95": 3.321245, "t_max": 3.751, "over5": 0.0, "fps_med": 43.03838696614274, "fps_p5": 39.974850264816574, "win_fps": 42.131147540983605, "gap_max": 5.0225749015808105, "stages": {"FarSense": 0.63455, "breathing lines (bs)": 0.2619, "decode": 0.02955, "ingest": 0.06705, "judge": 0.0024, "plf": 0.11929999999999999, "reflection (g15_res, u_g15v)": 0.43484999999999996, "steps + swing period": 0.67415, "swing share": 0.08105, "window": 0.27159999999999995}}
+workers stopped
+-- tv: "appId":"com.webos.app.home", "state":"ScreenSaver"
+=== level M2: 0 cpu + 2 mem workers 12:50:36 tv: "appId":"com.webos.app.home", "state":"ScreenSaver"
+started 2 workers
+== S_M2_cm (cropmin) 12:50:58
+started 24748
+board clean
+08:51:03 board: AP ASUS_00_5G 5240.0 MHz -58 dBm
+08:51:03 board: stimulus 192.168.51.1 every 0.02s, streaming 1200s
+### S_M2_cm (91 samples, 190 s)
+CPU % of 4 cores: mean 87.6, p95 94.4, max 95.1; per core cpu0 90.2, cpu1 91.9, cpu2 85.3, cpu3 82.1
+load1 21.81, running 6.19, PSI cpu some 21.84 %, PSI mem some 0.06 %, freq 1600 MHz, wlan rx 0.04 / tx 0.04 Mbit/s
+RAM used mean 1572 max 1643 MB, available min 533 MB, swap 35 MB, shmem 74 MB
+groups: tv_other cpu 92.6% rss 1206 MB (362 procs); video cpu 0.1% rss 215 MB (7 procs); load cpu 179.6% rss 158 MB (4 procs); ours cpu 65.4% rss 75 MB (4 procs)
+top CPU:
+   89.4%  rss   78.0 MB  [load] 24630 python3 python3 /var/csi/stream/perf/load_worker.py mem /var/csi/stream/perf/l
+   89.1%  rss   78.0 MB  [load] 24631 python3 python3 /var/csi/stream/perf/load_worker.py mem /var/csi/stream/perf/l
+   63.8%  rss   73.4 MB  [ours] 24748 python3 python3 -W ignore /tmp/bench_cm/cm_stream_run.py --out /var/csi/stream
+   27.4%  rss  107.3 MB  [tv_other] 10117 fapp.screensave /usr/bin/flutter-client -i com.webos.app.screensaver {"parameters":{},
+   18.5%  rss   56.5 MB  [tv_other] 2375 surface-manager /usr/bin/surface-manager --socket=wayland-0 -c/usr/share/weston/weston
+   11.4%  rss   21.6 MB  [tv_other] 2690 pqcontroller /usr/sbin/pqcontroller
+    6.5%  rss   15.8 MB  [tv_other] 5722 wmpChart-profil /usr/bin/python3 /usr/sbin/wmpChart.py -r profile -i 2 -l 2 -o /var/lo
+    3.1%  rss    6.3 MB  [tv_other] 1 systemd /sbin/init bdopt_enabled bdopt_default dynamic_partition cmdEnd
+sched 2375 /usr/bin/surface-manager --socket=wayland-0 -c/usr: cpu 18.5%, runqueue wait 236.1 ms/s (1.27 per ms run), 16 threads, PSS 39 MB, private 38 MB
+sched 24630 python3 /var/csi/stream/perf/load_worker.py mem /v: cpu 89.4%, runqueue wait 106.2 ms/s (0.12 per ms run), 1 threads, PSS 74 MB, private 72 MB
+sched 24631 python3 /var/csi/stream/perf/load_worker.py mem /v: cpu 89.1%, runqueue wait 108.8 ms/s (0.12 per ms run), 1 threads, PSS 74 MB, private 72 MB
+sched 24748 python3 -W ignore /tmp/bench_cm/cm_stream_run.py -: cpu 63.8%, runqueue wait 144.1 ms/s (0.23 per ms run), 2 threads, PSS 66 MB, private 64 MB
+sched 24772 /bin/sh /var/csi/csi_stream.sh 1200 0.02: cpu 0.0%, runqueue wait 0.0 ms/s (0.00 per ms run), 1 threads, PSS 0 MB, private 0 MB
+sched 25170 sh -c echo sample_start $(date +%s) > /var/csi/str: cpu 0.0%, runqueue wait 0.0 ms/s (0.00 per ms run), 1 threads, PSS 0 MB, private 0 MB
+sched 25172 /bin/sh /tmp/board_sample2.sh /tmp/perf_S_M2_cm.tx: cpu 1.1%, runqueue wait 14.3 ms/s (1.30 per ms run), 1 threads, PSS 0 MB, private 0 MB
+sched 2894 /usr/sbin/starfish-media-pipeline pipeline_process: cpu 0.0%, runqueue wait 0.0 ms/s (0.00 per ms run), 6 threads, PSS 7 MB, private 7 MB
+sched 4000 /usr/palm/services/com.palm.webappmgr/bin/WebAppMg: cpu 0.1%, runqueue wait 64.2 ms/s (68.05 per ms run), 32 threads, PSS 46 MB, private 38 MB
+sched 4920 /usr/palm/services/com.palm.webappmgr/bin/WebAppMg: cpu 0.0%, runqueue wait 0.0 ms/s (0.00 per ms run), 4 threads, PSS 8 MB, private 1 MB
+sched 7983 /usr/palm/services/com.palm.webappmgr/bin/WebAppMg: cpu 0.0%, runqueue wait 197.1 ms/s (1494.00 per ms run), 11 threads, PSS 17 MB, private 11 MB
+sched 7989 /usr/palm/services/com.palm.webappmgr/bin/WebAppMg: cpu 0.0%, runqueue wait 188.5 ms/s (2745.27 per ms run), 11 threads, PSS 40 MB, private 33 MB
+hops in window 46, judged 46, span 235 s -> expected 47 hops
+judgment total s: median 3.55, p95 4.69, max 5.40; > 5 s: 4.3 %
+stages median s: FarSense 0.547, breathing lines (bs) 0.266, decode 0.063, ingest 0.082, judge 0.012, plf 0.237, reflection (g15_res, u_g15v) 0.675, steps + swing period 1.036, swing share 0.139, window 0.362
+hop interval s: median 5.00, max 10.44
+stream frames/s per hop: median 47.5, p5 46.9, min 46.6; frames in the 61 s window: median 2851 (46.7 /s)
+P median 0.008; ring 14.6 MB
+JSON {"n": 46, "t_med": 3.54775, "t_p95": 4.694, "t_max": 5.4008, "over5": 0.043478260869565216, "fps_med": 47.4899635168452, "fps_p5": 46.92208027073865, "win_fps": 46.73770491803279, "gap_max": 10.444878339767456, "stages": {"FarSense": 0.5471, "breathing lines (bs)": 0.26585000000000003, "decode": 0.06315000000000001, "ingest": 0.0815, "judge": 0.01155, "plf": 0.23675, "reflection (g15_res, u_g15v)": 0.6749, "steps + swing period": 1.03595, "swing share": 0.1388, "window": 0.36219999999999997}}
+== S_M2_base (base) 12:56:22
+started 863
+board clean
+08:56:26 board: AP ASUS_00_5G 5240.0 MHz -58 dBm
+08:56:26 board: stimulus 192.168.51.1 every 0.02s, streaming 1200s
+### S_M2_base (91 samples, 190 s)
+CPU % of 4 cores: mean 88.7, p95 94.5, max 96.5; per core cpu0 88.6, cpu1 84.7, cpu2 90.1, cpu3 90.6
+load1 21.71, running 6.52, PSI cpu some 22.77 %, PSI mem some 0.05 %, freq 1600 MHz, wlan rx 0.04 / tx 0.04 Mbit/s
+RAM used mean 1590 max 1665 MB, available min 512 MB, swap 36 MB, shmem 79 MB
+groups: tv_other cpu 92.4% rss 1206 MB (361 procs); ours cpu 70.2% rss 72 MB (5 procs); load cpu 179.3% rss 157 MB (3 procs); video cpu 0.1% rss 215 MB (7 procs)
+top CPU:
+   89.2%  rss   78.0 MB  [load] 24631 python3 python3 /var/csi/stream/perf/load_worker.py mem /var/csi/stream/perf/l
+   89.0%  rss   78.0 MB  [load] 24630 python3 python3 /var/csi/stream/perf/load_worker.py mem /var/csi/stream/perf/l
+   68.6%  rss   69.4 MB  [ours] 863 python3 python3 -W ignore /tmp/bench_cm/cm_stream_run.py --out /var/csi/stream
+   27.0%  rss  108.5 MB  [tv_other] 10117 fapp.screensave /usr/bin/flutter-client -i com.webos.app.screensaver {"parameters":{},
+   18.5%  rss   56.2 MB  [tv_other] 2375 surface-manager /usr/bin/surface-manager --socket=wayland-0 -c/usr/share/weston/weston
+   11.5%  rss   21.6 MB  [tv_other] 2690 pqcontroller /usr/sbin/pqcontroller
+    6.8%  rss   15.8 MB  [tv_other] 5722 wmpChart-profil /usr/bin/python3 /usr/sbin/wmpChart.py -r profile -i 2 -l 2 -o /var/lo
+    3.2%  rss    6.3 MB  [tv_other] 1 systemd /sbin/init bdopt_enabled bdopt_default dynamic_partition cmdEnd
+sched 1290 sh -c echo sample_start $(date +%s) > /var/csi/str: cpu 0.0%, runqueue wait 0.0 ms/s (0.00 per ms run), 1 threads, PSS 0 MB, private 0 MB
+sched 1292 /bin/sh /tmp/board_sample2.sh /tmp/perf_S_M2_base.: cpu 1.0%, runqueue wait 13.5 ms/s (1.29 per ms run), 1 threads, PSS 0 MB, private 0 MB
+sched 2375 /usr/bin/surface-manager --socket=wayland-0 -c/usr: cpu 18.5%, runqueue wait 239.4 ms/s (1.29 per ms run), 16 threads, PSS 39 MB, private 37 MB
+sched 24630 python3 /var/csi/stream/perf/load_worker.py mem /v: cpu 89.0%, runqueue wait 108.4 ms/s (0.12 per ms run), 1 threads, PSS 74 MB, private 72 MB
+sched 24631 python3 /var/csi/stream/perf/load_worker.py mem /v: cpu 89.2%, runqueue wait 106.9 ms/s (0.12 per ms run), 1 threads, PSS 74 MB, private 72 MB
+sched 2894 /usr/sbin/starfish-media-pipeline pipeline_process: cpu 0.0%, runqueue wait 0.0 ms/s (0.00 per ms run), 6 threads, PSS 7 MB, private 7 MB
+sched 4000 /usr/palm/services/com.palm.webappmgr/bin/WebAppMg: cpu 0.1%, runqueue wait 44.6 ms/s (44.91 per ms run), 32 threads, PSS 46 MB, private 38 MB
+sched 4920 /usr/palm/services/com.palm.webappmgr/bin/WebAppMg: cpu 0.0%, runqueue wait 0.0 ms/s (0.00 per ms run), 4 threads, PSS 8 MB, private 1 MB
+sched 7983 /usr/palm/services/com.palm.webappmgr/bin/WebAppMg: cpu 0.0%, runqueue wait 56.3 ms/s (465.72 per ms run), 11 threads, PSS 17 MB, private 11 MB
+sched 7989 /usr/palm/services/com.palm.webappmgr/bin/WebAppMg: cpu 0.0%, runqueue wait 0.1 ms/s (2.33 per ms run), 11 threads, PSS 40 MB, private 33 MB
+sched 863 python3 -W ignore /tmp/bench_cm/cm_stream_run.py -: cpu 68.6%, runqueue wait 155.6 ms/s (0.23 per ms run), 2 threads, PSS 70 MB, private 68 MB
+sched 891 /bin/sh /var/csi/csi_stream.sh 1200 0.02: cpu 0.0%, runqueue wait 0.0 ms/s (0.00 per ms run), 1 threads, PSS 0 MB, private 0 MB
+hops in window 45, judged 45, span 235 s -> expected 47 hops
+judgment total s: median 4.05, p95 4.50, max 5.21; > 5 s: 2.2 %
+stages median s: FarSense 0.657, breathing lines (bs) 0.367, decode 0.059, ingest 0.077, judge 0.005, plf 0.225, reflection (g15_res, u_g15v) 0.656, steps + swing period 1.180, swing share 0.138, window 0.363
+hop interval s: median 5.00, max 5.09
+stream frames/s per hop: median 47.5, p5 46.5, min 46.2; frames in the 61 s window: median 2868 (47.0 /s)
+P median 0.009; ring 14.5 MB
+JSON {"n": 45, "t_med": 4.0525, "t_p95": 4.5022199999999994, "t_max": 5.2062, "over5": 0.022222222222222223, "fps_med": 47.514125615767654, "fps_p5": 46.538803488946975, "win_fps": 47.01639344262295, "gap_max": 5.089980363845825, "stages": {"FarSense": 0.6574, "breathing lines (bs)": 0.3666, "decode": 0.0595, "ingest": 0.0772, "judge": 0.0048, "plf": 0.2249, "reflection (g15_res, u_g15v)": 0.6559, "steps + swing period": 1.1801, "swing share": 0.1375, "window": 0.3631}}
+workers stopped
+-- tv: "appId":"com.webos.app.home", "state":"ScreenSaver"
+ALL DONE 13:02:05
+workers stopped
+realtime restarted 13:02:06

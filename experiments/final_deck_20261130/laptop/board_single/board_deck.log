@@ -1,0 +1,13 @@
+some avg10=3.35 avg60=15.23 avg300=21.67 total=474469325
+20261001_151502 total 1.471 s (full window 1.468), forward 4.7 ms vs 1.9 | 30 s total 0.585 s
+20261002_040002 total 1.908 s (full window 1.905), forward 4.6 ms vs 1.9 | 30 s total 0.658 s
+20261009_112535 total 1.926 s (full window 1.923), forward 4.7 ms vs 1.8 | 30 s total 0.682 s
+20261013_120426 total 1.881 s (full window 1.878), forward 4.6 ms vs 1.9 | 30 s total 0.632 s
+20261013_164146 total 1.889 s (full window 1.886), forward 4.7 ms vs 1.9 | 30 s total 0.658 s
+20261021_142736 total 1.534 s (full window 1.531), forward 4.8 ms vs 1.9 | 30 s total 0.611 s
+20261021_164727 total 1.895 s (full window 1.892), forward 4.8 ms vs 2.0 | 30 s total 0.655 s
+20261023_111259 total 1.582 s (full window 1.580), forward 4.7 ms vs 1.9 | 30 s total 0.602 s
+MEDIAN {"index": 0.093, "series": 1.7875, "calibrate + forward": 0.0047, "calibrate + forward full window": 0.0019, "total": 1.8849, "total full window": 1.8822, "30 s series": 0.5376, "30 s calibrate + forward": 0.0033, "30 s calibrate + forward full window": 0.0013, "30 s total": 0.6433, "30 s total full window": 0.6412}
+ 09:03:24 up 49 min,  0 user,  load average: 18.57, 20.59, 19.64
+some avg10=3.09 avg60=7.68 avg300=18.30 total=476491230
+1

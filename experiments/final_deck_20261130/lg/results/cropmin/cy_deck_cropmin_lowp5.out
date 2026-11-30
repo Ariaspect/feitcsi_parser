@@ -1,0 +1,14 @@
+rows 1246 {'env1': 270, 'env2': 442, 'env3': 275, 'env3-1': 110, 'scnC': 149}
+60 env1: candidates 270 stems, scored 265 rows, pick ['20261012_221025', '20261012_221235', '20261012_222644', '20261012_222434', '20261014_125344'] (install 0), max |p_base - SD.low5| 3.2e-08
+60 env2: candidates 275 stems, scored 270 rows, pick ['20261005_210133', '20261007_155638', '20261002_032403', '20261001_200903', '20261002_021802'] (install 0), max |p_base - SD.low5| 1.1e-07
+60 env3: candidates 270 stems, scored 265 rows, pick ['20261021_184940', '20261021_183558', '20261021_184307', '20261021_184201', '20261022_115821'] (install 0), max |p_base - SD.low5| 3.5e-08
+60 env3-1: candidates 110 stems, scored 105 rows, pick ['20261023_115032', '20261023_115559', '20261023_120442', '20261023_121326', '20261023_120904'] (install 0), max |p_base - SD.low5| 4.8e-09
+30 env1: candidates 270 stems, scored 530 rows, pick ['20261013_030529', '20261013_030213', '20261013_033659', '20261013_121658', '20261013_030002'] (install 3), max |p_base - SD.low5| 3.4e-08
+30 env2: candidates 275 stems, scored 540 rows, pick ['20261002_033002', '20261002_034502', '20261002_034802', '20261002_042702', '20261002_032403'] (install 0), max |p_base - SD.low5| 3.7e-08
+30 env3: candidates 270 stems, scored 530 rows, pick ['20261022_113335', '20261022_043858', '20261022_121811', '20261022_043058', '20261022_113652'] (install 0), max |p_base - SD.low5| 3.5e-08
+30 env3-1: candidates 110 stems, scored 210 rows, pick ['20261023_115032', '20261023_123326', '20261023_122904', '20261023_120904', '20261023_120442'] (install 0), max |p_base - SD.low5| 2.7e-08
+60 p_base env1 100.00/81.88/89.06 (stored 89.06) | env2 97.93/93.60/95.93 (stored 95.93) | env3 97.14/84.38/89.43 (stored 89.43) | env3-1 99.05/nan/99.05 (stored 99.05)
+60 p_cmin env1 100.00/81.88/89.06 | env2 94.48/94.40/94.44 | env3 100.00/89.38/93.58 | env3-1 97.14/nan/97.14
+30 p_base env1 98.57/75.94/84.91 (stored 84.91) | env2 82.41/74.00/78.52 (stored 78.52) | env3 99.05/85.00/90.57 (stored 90.57) | env3-1 90.48/nan/90.48 (stored 90.48)
+30 p_cmin env1 98.10/75.62/84.53 | env2 78.28/73.60/76.11 | env3 97.14/81.56/87.74 | env3-1 84.29/nan/84.29
+1 min vs loeo_rows.csv: 905 rows, max |p_base - p_base_v| 1.1102230246251565e-16 max |p_cmin - p_cmin_v| 1.1102230246251565e-16

@@ -1,18 +1,32 @@
 """Tests for backend.tfm_phys (the Physics tab): seq13pw / seq15pwu and the 17-channel base under the install
-calibration, with the weights of scripts/fit_tfm_phys.py."""
+calibration, with the weights of scripts/fit_tfm_phys.py (the 2026-11-12 deployment, ``legacy``), and the final model
+that replaces seq13pw by default (one net, seed 3, crop-min verdict; backend/tfm_deck.npz)."""
 
 from __future__ import annotations
 
+import importlib
 import json
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from backend import tfm_model, tfm_phys as TP, tfm_series as TS
 
 ROOT = Path(__file__).resolve().parents[1]
 META = json.loads((ROOT / "backend" / "tfm_phys.json").read_text())
+DECK_ROWS = ROOT / "experiments" / "final_deck_20261130" / "lg" / "results" / "cropmin" / "lowp5_rows.csv"
+
+
+@pytest.fixture
+def legacy(monkeypatch: pytest.MonkeyPatch):
+    """tfm_phys reloaded as the 2026-11-12 deployment (TFM_PHYS_MODELS=legacy), then back to the default."""
+    monkeypatch.setenv("TFM_PHYS_MODELS", "legacy")
+    importlib.reload(TP)
+    yield TP
+    monkeypatch.delenv("TFM_PHYS_MODELS")
+    importlib.reload(TP)
 SEQ13PW = ["s025", "s2", "lgrow", "g15_res", "sT", "u_g15v", "pk_w", "bs_w", "rpm", "bs_f", "plf_res", "plf_g", "swing_ab"]
 
 
@@ -32,7 +46,7 @@ def test_channel_sets_are_the_studys() -> None:
     assert TP.PHYS_CHANNELS == SEQ13PW + ["pk_u", "bs_u"]
 
 
-def test_folds_never_see_the_judged_room() -> None:
+def test_folds_never_see_the_judged_room(legacy) -> None:
     for name in TP.MODELS:
         for f, d in META["models"][name]["folds"].items():
             assert len(TP.NETS[name][f]) == 5
@@ -42,7 +56,7 @@ def test_folds_never_see_the_judged_room() -> None:
     assert all(len(k) == 5 for k in META["ref_keys"].values())
 
 
-def test_reproduces_the_benchmarks_probabilities() -> None:
+def test_reproduces_the_benchmarks_probabilities(legacy) -> None:
     for row in META["check"]:
         room = tfm_model.room_for(row["stem"])
         assert room["fold"] == row["fold"]
@@ -54,11 +68,65 @@ def test_reproduces_the_benchmarks_probabilities() -> None:
             assert v["label"] == int(v["p"] > 0.5) and len(v["p_seeds"]) == 5
 
 
-def test_a_calibration_minute_is_flagged() -> None:
+def test_a_calibration_minute_is_flagged(legacy) -> None:
     ref = [r for r in META["check"] if r["reference"]]
     assert ref and TP.is_reference(ref[0]["stem"], tfm_model.room_for(ref[0]["stem"]))
     other = [r for r in META["check"] if not r["reference"] and r["fold"] != "scnC"][0]
     assert not TP.is_reference(other["stem"], tfm_model.room_for(other["stem"]))
+
+
+def test_the_final_model_replaces_seq13pw_only() -> None:
+    deck = json.loads((ROOT / "backend" / "tfm_deck.json").read_text())
+    assert not TP.LEGACY and deck["model"] == "seq13pw" and deck["seed"] == 3
+    assert TP.VERDICT == {"seq13pw": deck["verdict"]}
+    for f, d in deck["folds"].items():
+        assert len(TP.NETS["seq13pw"][f]) == 1 and f not in d["trained_on"] and len(d["ref_keys"]) == 5
+        assert d["trained_on"] == META["models"]["seq13pw"]["folds"][f]["trained_on"]
+    assert deck["folds"]["scnC"]["ref_keys"] == META["ref_keys"]["env3-1"]       # scenarios: the install minutes
+    for name in ("seq15pwu", "seq17"):
+        assert all(len(v) == 5 for v in TP.NETS[name].values())
+
+
+def test_crops_are_the_trained_lengths() -> None:
+    v = TP.VERDICT["seq13pw"]
+    assert TP.crops(61, v) == (40, [0, 7, 14, 21])
+    assert TP.crops(31, v) == (20, [0, 4, 7, 11])                 # the 30-s model's crops (cy_all12_30.CROP)
+
+
+def test_a_crop_sees_the_position_rows_of_its_place() -> None:
+    P = TP.NETS["seq13pw"]["scnC"][0]
+    x = np.random.default_rng(0).normal(size=(26, 61))
+    assert TP._forward_at(P, x, 0) == TP._forward(P, x)
+    Q = dict(P); Q["pos"] = P["pos"][14:54]
+    assert TP._forward_at(P, x[:, 14:54], 14) == pytest.approx(TP._forward(Q, x[:, 14:54]), abs=1e-12)
+
+
+def test_final_model_reproduces_the_decks_p() -> None:
+    """The check rows' raw channels through tfm_phys.judge vs the final deck's P of the same minutes (crop-min and the
+    same net over the whole window); a reference minute is judged with the other four."""
+    deck = pd.read_csv(DECK_ROWS, dtype={"stem": str}).query("DD == 60").set_index("stem")
+    rows = [r for r in META["check"] if r["stem"] in deck.index]
+    assert len(rows) == 4
+    for row in rows:
+        room = tfm_model.room_for(row["stem"])
+        X = TP.matrix(dict(zip(TP.PHYS_CHANNELS, _grid(row["phys"]))), "seq13pw")
+        Z, v = TP.judge(X, "seq13pw", room, row["stem"])
+        assert v["p"] == pytest.approx(deck.loc[row["stem"], "p_cmin"], abs=1e-6) and v["p"] == min(v["p_crops"])
+        assert v["label"] == int(v["p"] > 0.5) and len(v["p_crops"]) == 4
+        vd = TP.VERDICT.pop("seq13pw")
+        try:
+            assert TP.predict(Z, np.isfinite(X), "seq13pw", room["fold"])["p"] == pytest.approx(deck.loc[row["stem"], "p_base"], abs=1e-6)
+        finally:
+            TP.VERDICT["seq13pw"] = vd
+
+
+def test_a_final_reference_minute_is_judged_without_itself() -> None:
+    room = tfm_model.room_for("20261012_221025")
+    assert room["fold"] == "env1" and TP.is_reference("20261012_221025", room)
+    assert not TP.is_reference("20261013_030002", room)            # a legacy install minute is not the final reference
+    full, loo = TP._deck_stats("seq13pw", "env1", None), TP._deck_stats("seq13pw", "env1", "20261012_221025")
+    assert not np.allclose(full[0], loo[0])
+    assert TP._deck_stats("seq13pw", "env1", "20261013_030002") is full
 
 
 def test_lean_breathing_lines_equal_the_deployed_ones() -> None:

@@ -266,7 +266,8 @@ function Presence({ presence, rows, now, domain, width, dark, win, setWin }: {
           <div>
             Every {presence.hop_s} s the last {presence.window_s - 1} s window is judged · trained on{" "}
             {presence.trained_on.join(" + ")} · calibrated on this room&apos;s {presence.install_minutes} install empty
-            minutes · occupied when the 5-seed mean P &gt; {presence.threshold}. A person shows within about 5 s of
+            minutes · occupied when P &gt; {presence.threshold} (13F, the final model: one net, P = the smallest of the
+            four 40-s crops of the window; 15F: the 5-seed mean). A person shows within about 5 s of
             arriving; &quot;empty&quot; needs a whole empty minute.
           </div>
           {ref && (
