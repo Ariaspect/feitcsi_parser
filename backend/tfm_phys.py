@@ -34,11 +34,24 @@ standardisation, missing -> 0, and each channel's availability in the raw series
 ``backend.tfm_model`` (one token a second, d 16, one post-norm encoder layer, 2 heads, FFN 32, CLS), 5 seeds, P = their
 mean, person if P > 0.5. Weights from ``scripts/fit_tfm_phys.py`` (``tfm_phys.npz`` / ``tfm_phys.json``), which checked
 them against the benchmark's saved probabilities. numpy only (runs on the board).
+
+The final model (default since 2026-11-30, the final deck): seq13pw is judged by ONE net, seed 3, with the crop-min
+verdict -- P = the smallest of the four P of the 40-s crops at 0, 7, 14 and 21 s of the 61-s window (each crop sees the
+position rows of its own place in the window), person if P > 0.5. The nets are trained on 40-s crops, so a person shows in
+every crop while a machine burst (a robot vacuum pass) that fills only part of the window does not (``DECK``,
+``tfm_deck.npz`` / ``tfm_deck.json``, exported by experiments/final_deck_20261130/lg/scripts/cy_export_deck_model.py):
+* folds env1, env2, env3, env3-1 (the environment rows): the net trained on the other rooms; the judged room is
+  calibrated by its label-free low-P5 reference -- the 5 of its minutes with the lowest P, picked without labels --
+  and a picked minute is judged with the other four;
+* fold scnC (scenarios, Realtime, board): the env1 + env2 net with the room's 5 install empty minutes.
+Calibration formula, channels and network are those above. seq15pwu and seq17 keep the 2026-11-12 5-seed mean.
+``TFM_PHYS_MODELS=legacy`` (environment) restores the 2026-11-12 deployment for seq13pw too.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import time
 from functools import lru_cache
 from pathlib import Path
@@ -84,6 +97,44 @@ def _stats(v: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 
 _REF_STATS = {m: {r: _stats(REF[m][r]) for r in META["ref_keys"]} for m in MODELS}
+
+# ----------------------------------------------------------------------------------------------- final model
+# The final deck's seq13pw (see the module docstring) replaces the 5-seed nets of that model, fold by fold, unless
+# TFM_PHYS_MODELS=legacy. VERDICT holds the crop rule of the models it applies to; a model without one is judged by the
+# mean of its seeds over one full-window forward.
+DECK: dict[str, Any] = json.loads((_HERE / "tfm_deck.json").read_text())
+LEGACY = os.environ.get("TFM_PHYS_MODELS", "deck") == "legacy"
+VERDICT: dict[str, dict[str, Any]] = {}
+_DECK_REF: dict[str, dict[str, tuple[list[str], np.ndarray]]] = {}    # model -> fold -> (reference stems, logged minutes)
+if not LEGACY:
+    _D = np.load(_HERE / "tfm_deck.npz")
+    _dm = DECK["model"]
+    for _f, _info in DECK["folds"].items():
+        NETS[_dm][_f] = [{k: _D[f"{_dm}_{_f}_{k}"].astype(float) for k in _PARAMS}]
+        FOLD[_dm][_f] = {k: _D[f"{_dm}_{_f}_{k}"].astype(float) for k in ("mu", "sd", "pool")}
+        _DECK_REF.setdefault(_dm, {})[_f] = (list(_info["ref_keys"]), _D[f"{_dm}_{_f}_ref"].astype(float))
+    VERDICT[_dm] = DECK["verdict"]
+_DECK_STATS: dict[tuple[str, str, str | None], tuple[np.ndarray, np.ndarray]] = {}
+
+
+def _deck_stats(model: str, fold: str, stem: str | None) -> tuple[np.ndarray, np.ndarray]:
+    """Median / MAD of the fold's reference minutes; a reference minute itself is judged with the other four."""
+    keys, ref = _DECK_REF[model][fold]
+    k = (model, fold, stem if stem in keys else None)
+    if k not in _DECK_STATS:                           # computed once: nanmedian is slow on the board's numpy
+        _DECK_STATS[k] = _stats(ref if k[2] is None else np.delete(ref, keys.index(stem), axis=0))
+    return _DECK_STATS[k]
+
+
+def crops(T: int, verdict: dict[str, Any]) -> tuple[int, list[int]]:
+    """Crop length and start tokens for a T-token window: the verdict's own for 61 tokens (40 at 0 / 7 / 14 / 21),
+    scaled for a shorter window, evenly spread from the start to the end (31 tokens: 20 at 0 / 4 / 7 / 11, the crops
+    the 30-s model was trained on)."""
+    if T == 61:
+        return int(verdict["crop_s"]), [int(o) for o in verdict["offsets_s"]]
+    L = int(round(T * verdict["crop_s"] / 61))
+    n = len(verdict["offsets_s"])
+    return L, [int(round((T - L) * i / (n - 1))) for i in range(n)]
 
 
 # ----------------------------------------------------------------------------------------------- series
@@ -222,12 +273,16 @@ def matrix(S: dict[str, np.ndarray], model: str) -> np.ndarray:
 
 
 # ----------------------------------------------------------------------------------------------- model
-def is_reference(stem: str, room: dict[str, Any]) -> bool:
+def is_reference(stem: str, room: dict[str, Any], model: str = "seq13pw") -> bool:
+    """Whether ``stem`` is one of the minutes ``model`` calibrates the room with (judged without itself if so)."""
+    if model in _DECK_REF:
+        return stem in _DECK_REF[model][room["fold"]][0]
     return stem in META["ref_keys"].get(room["calibrated_with"], [])
 
 
-def calibrate(X: np.ndarray, model: str, room: dict[str, Any]) -> np.ndarray:
-    """Log on the step channels, then (x - reference median) / (reference MAD shrunk halfway to the fold's pool)."""
+def calibrate(X: np.ndarray, model: str, room: dict[str, Any], stem: str | None = None) -> np.ndarray:
+    """Log on the step channels, then (x - reference median) / (reference MAD shrunk halfway to the fold's pool).
+    ``stem``: the capture judged, so that a reference minute of the final model is judged with the other four."""
     m = META["models"][model]
     ch = m["channels"]
     x = X.astype(float).copy()
@@ -235,25 +290,47 @@ def calibrate(X: np.ndarray, model: str, room: dict[str, Any]) -> np.ndarray:
     cal = [ch.index(c) for c in m["calibrated_channels"]]
     with np.errstate(invalid="ignore"):
         x[lg] = np.log(np.clip(x[lg], 1e-6, None))
-    med, mad = _REF_STATS[model][room["calibrated_with"]]
+    if model in _DECK_REF:
+        med, mad = _deck_stats(model, room["fold"], stem)
+    else:
+        med, mad = _REF_STATS[model][room["calibrated_with"]]
     pool = FOLD[model][room["fold"]]["pool"]
     sd = np.exp((1 - 0.5) * np.log(mad) + 0.5 * np.log(pool))
     x[cal] = (x[cal] - med[cal, None]) / sd[cal, None]
     return x
 
 
+def _forward_at(P: dict[str, np.ndarray], x: np.ndarray, s0: int) -> float:
+    """``tfm_model.forward`` on a crop that starts at token ``s0``: the crop gets the position rows s0 .. s0 + T."""
+    if s0 == 0 and x.shape[1] == P["pos"].shape[0]:
+        return _forward(P, x)
+    Q = dict(P)
+    Q["pos"] = P["pos"][s0:]
+    return _forward(Q, x)
+
+
 def predict(Z: np.ndarray, avail: np.ndarray, model: str, fold: str) -> dict[str, Any]:
-    """5-seed mean P of the calibrated (C, 61) input; ``avail`` = finite in the raw series."""
+    """P of the calibrated (C, T) input; ``avail`` = finite in the raw series. With a crop verdict (the final seq13pw):
+    the one net on each crop, P = the smallest (``p_crops`` lists all four, ``p_seeds`` the one seed's P); else the
+    mean of the seeds' P over the whole window."""
     f = FOLD[model][fold]
     v = (Z - f["mu"][:, None]) / f["sd"][:, None]
     inp = np.concatenate([np.where(np.isfinite(v), v, 0.0), avail.astype(float)], 0).astype(np.float32).astype(float)
+    vd = VERDICT.get(model)
+    if vd is not None:
+        P = NETS[model][fold][0]
+        L, offs = crops(inp.shape[1], vd)
+        pc = [float(1 / (1 + np.exp(-_forward_at(P, inp[:, s0:s0 + L], s0)))) for s0 in offs]
+        p = min(pc)
+        return {"p": p, "label": int(p > vd["threshold"]), "p_seeds": [p], "p_crops": pc,
+                "crops_s": [[s0, s0 + L] for s0 in offs]}
     ps = 1 / (1 + np.exp(-np.array([_forward(P, inp) for P in NETS[model][fold]])))
     p = float(ps.mean())
     return {"p": p, "label": int(p > THRESHOLD), "p_seeds": [float(q) for q in ps]}
 
 
-def judge(X: np.ndarray, model: str, room: dict[str, Any]) -> tuple[np.ndarray, dict[str, Any]]:
-    Z = calibrate(X, model, room)
+def judge(X: np.ndarray, model: str, room: dict[str, Any], stem: str | None = None) -> tuple[np.ndarray, dict[str, Any]]:
+    Z = calibrate(X, model, room, stem)
     return Z, predict(Z, np.isfinite(X), model, room["fold"])
 
 
@@ -289,7 +366,7 @@ def _cached(path: str, mtime: float, window: int) -> dict[str, Any]:
     cal = {}
     for m in NEW_MODELS:
         a = time.perf_counter()
-        Z, v = judge(matrix(s["S"], m), m, room)
+        Z, v = judge(matrix(s["S"], m), m, room, p.stem)
         tm[f"calibrate + forward {m}"] = time.perf_counter() - a
         cal.update(dict(zip(META["models"][m]["channels"], Z)))
         out["models"][m] = {**v, "trained_on": META["models"][m]["folds"][room["fold"]]["trained_on"]}

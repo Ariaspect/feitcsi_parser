@@ -1,0 +1,4 @@
+some avg10=3.00 avg60=5.93 avg300=16.89 total=477464788
+0
+MEDIAN {"index": 0.0927, "series": 1.7949, "calibrate + forward": 0.0047, "calibrate + forward full window": 0.0018, "total": 1.8849, "total full window": 1.8822, "30 s series": 0.534, "30 s calibrate + forward": 0.0034, "30 s calibrate + forward full window": 0.0012, "30 s total": 0.633, "30 s total full window": 0.631}
+some avg10=3.41 avg60=4.44 avg300=14.53 total=479758111

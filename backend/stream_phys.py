@@ -4,7 +4,8 @@
 A window here is what a one-minute capture was in training: the frames from the first one at or after
 ``t_end - WINDOW_S`` up to ``WINDOW_S`` past it, times counted from that first frame, the uniform set (dominant MAC,
 ``framediff.STRICT_MIMO`` when present, full width) chosen inside the window, structural nulls filled over the
-window's frames. On that, ``tfm_phys_fast.series_grid`` and the model's calibration + 5-seed forward.
+window's frames. On that, ``tfm_phys_fast.series_grid``, the model's calibration and ``tfm_phys.predict``: for seq13pw
+the final model (one net, P = the smallest of the four 40-s crops), for seq15pwu the 5-seed mean.
 
 What is kept between judgments (``FrameRing``): each frame's stamp, MIMO mode, MAC, width and its decoded CSI before
 the null fill (``tfm_phys_fast.decode_raw2``), decoded once as it arrives; frames older than the window are dropped. The CSI is

@@ -1965,7 +1965,17 @@ export interface PhysVerdict {
   p: number;
   label: number;
   p_seeds: (number | null)[];
+  /** The final model (seq13pw): P of each 40-s crop; the verdict P is the smallest. Absent for a 5-seed model. */
+  p_crops?: (number | null)[] | null;
+  crops_s?: [number, number][] | null;
   trained_on: string[];
+}
+
+/** The rule of the final model (backend tfm_deck.json); null when the server runs TFM_PHYS_MODELS=legacy. */
+export interface FinalModel {
+  model: string;
+  seed: number;
+  verdict: { crop_s: number; offsets_s: number[]; rule: string; threshold: number };
 }
 
 /** Accuracy (%) of one set, overall and by KPI; ``ba`` (balanced accuracy) on the pooled row only. */
@@ -2016,6 +2026,25 @@ export interface PhysResults {
   };
   board?: PhysTiming;
   lg?: PhysTiming;
+  /** The final model's checks (scripts/verify_deck_model.py, the board bench), merged by scripts/tfm_phys_results.py. */
+  final?: PhysFinal;
+}
+
+export interface PhysFinalCheck {
+  n: number;
+  max_abs_dp_crop_min: number;
+  max_abs_dp_full_window: number;
+  verdict_flips: number;
+}
+
+export interface PhysFinal {
+  verify?: {
+    windows: number;
+    environment_rows: PhysFinalCheck;
+    day1_windows: PhysFinalCheck;
+    accuracy: Record<string, { kpi1: number | null; kpi2: number | null; all: number | null; n: number }>;
+  };
+  board?: { machine: string; note: string; total_s: number; total_full_window_s: number; forward_ms: number; forward_full_window_ms: number };
 }
 
 /** /api/tfm-phys: the Physics tab -- seq13pw / seq15pwu (and the 17-channel base, same calibration) on one window
@@ -2037,6 +2066,7 @@ export interface TfmPhys {
   reference_minute: boolean;
   verdicts: Record<string, PhysVerdict>;
   threshold: number;
+  final_model?: FinalModel | null;
   timings: Record<string, number | null>;
   results: PhysResults;
   truth: ModelTruth;

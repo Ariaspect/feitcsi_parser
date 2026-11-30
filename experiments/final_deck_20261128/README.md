@@ -1,5 +1,10 @@
 # experiments/final_deck_20261128
 
+> **Superseded on 2026-11-30 by [`../final_deck_20261130/`](../final_deck_20261130/README.md)** for the verdict (the smallest P of
+> four 40-s crops), the environment rows (the original calibration and seed-3 nets are back), the scenarios, the 30-s
+> model, the delays, the board time and the deployment (the backend now runs the final model). Still the source for
+> the PoC, E2E and dataset-count slides, the p9 / p10 figures and the lg scripts the new package builds on.
+
 The code, models and results behind every number in the final presentation deck (Wi-Fi CSI 재실/부재 감지 최종 발표),
 new-calibration version: https://docs.google.com/presentation/d/1RRFsmpjQCIEv6jbgyR-VsuI7N3mHECJTqaYpzPE6-Cw/edit
 (text export of 2026-11-29). The other deck (1uurD6aNXSX13p1isQP3rNT6WxawAfTz4OQZ9dqfAv8E) differs only in the calibration

@@ -1862,7 +1862,8 @@ def tfm_phys_endpoint(
     models = {m: {k: tfm_phys.META["models"][m][k] for k in ("variant", "channels", "log_channels", "calibrated_channels")}
               for m in tfm_phys.MODELS}
     verdicts = {m: {"p": _json_num(v["p"]), "label": int(v["label"]), "p_seeds": [_json_num(x) for x in v["p_seeds"]],
-                    "trained_on": v["trained_on"]} for m, v in out["models"].items()}
+                    "p_crops": [_json_num(x) for x in v["p_crops"]] if "p_crops" in v else None,
+                    "crops_s": v.get("crops_s"), "trained_on": v["trained_on"]} for m, v in out["models"].items()}
     return {
         "file": p.name,
         "window": out["window"],
@@ -1880,6 +1881,8 @@ def tfm_phys_endpoint(
         "reference_minute": bool(out["reference_minute"]),
         "verdicts": verdicts,
         "threshold": tfm_phys.THRESHOLD,
+        # the final model's rule for seq13pw (one net, crop-min); None when TFM_PHYS_MODELS=legacy
+        "final_model": None if tfm_phys.LEGACY else {k: tfm_phys.DECK[k] for k in ("model", "seed", "verdict")},
         "timings": {k: _json_num(v) for k, v in out["timings"].items()},
         "results": tfm_phys.RESULTS,
         "truth": {"human": truth.get("gt"), "human_source": truth.get("gt_source"),

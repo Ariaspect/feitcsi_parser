@@ -1,0 +1,117 @@
+{
+ "model": "seq13pw",
+ "seed": 3,
+ "verdict": {
+  "crop_s": 40,
+  "offsets_s": [
+   0,
+   7,
+   14,
+   21
+  ],
+  "rule": "min",
+  "threshold": 0.5
+ },
+ "channels": [
+  "s025",
+  "s2",
+  "lgrow",
+  "g15_res",
+  "sT",
+  "u_g15v",
+  "pk_w",
+  "bs_w",
+  "rpm",
+  "bs_f",
+  "plf_res",
+  "plf_g",
+  "swing_ab"
+ ],
+ "folds": {
+  "env1": {
+   "kind": "loeo, label-free low-P5 reference",
+   "trained_on": [
+    "env2",
+    "env3",
+    "env3-1"
+   ],
+   "n_train": 937,
+   "ref_keys": [
+    "20261012_221025",
+    "20261012_221235",
+    "20261012_222644",
+    "20261012_222434",
+    "20261014_125344"
+   ]
+  },
+  "env2": {
+   "kind": "loeo, label-free low-P5 reference",
+   "trained_on": [
+    "env1",
+    "env3",
+    "env3-1"
+   ],
+   "n_train": 725,
+   "ref_keys": [
+    "20261005_210133",
+    "20261007_155638",
+    "20261002_032403",
+    "20261001_200903",
+    "20261002_021802"
+   ]
+  },
+  "env3": {
+   "kind": "loeo, label-free low-P5 reference",
+   "trained_on": [
+    "env1",
+    "env2",
+    "env3-1"
+   ],
+   "n_train": 1002,
+   "ref_keys": [
+    "20261021_184940",
+    "20261021_183558",
+    "20261021_184307",
+    "20261021_184201",
+    "20261022_115821"
+   ]
+  },
+  "env3-1": {
+   "kind": "loeo, label-free low-P5 reference",
+   "trained_on": [
+    "env1",
+    "env2",
+    "env3"
+   ],
+   "n_train": 1167,
+   "ref_keys": [
+    "20261023_115032",
+    "20261023_115559",
+    "20261023_120442",
+    "20261023_121326",
+    "20261023_120904"
+   ]
+  },
+  "scnC": {
+   "kind": "env1 + env2 (scenarios, realtime), install reference",
+   "trained_on": [
+    "env1",
+    "env2"
+   ],
+   "n_train": 892,
+   "ref_keys": [
+    "20261023_111259",
+    "20261023_111405",
+    "20261023_111510",
+    "20261023_111615",
+    "20261023_111721"
+   ]
+  }
+ },
+ "created": "2026-11-30",
+ "sources": {
+  "/home/lg_csi/ml_lab/data/env2data13/lowp5_seq13pw.pkl": "caeb2fdfebc977d9f83cc663488e355c0f126c0f8446a28305a4fbebdde80d00",
+  "/home/lg_csi/ml_lab/data/env2data13/vaccal_demo_nets.pkl": "43b9734004e09b470c899b69534a07482fee5670fa52ad09c26821bbdfe695de",
+  "/home/lg_csi/ml_lab/data/env2data13/cropmin/lowp5_rows.csv": "59830c6addfc9871840df8ff2b1bd103d21295135953c069bacf286d99011d06"
+ }
+}

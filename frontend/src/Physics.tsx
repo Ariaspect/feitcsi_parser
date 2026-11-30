@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { ChartBusy } from "@/components/ChartBusy";
 import { Button } from "@/components/ui/button";
-import { fetchTfmPhys, type PhysAcc, type PhysResults, type PhysTiming, type PhysVerdict, type TfmPhys } from "./api";
+import { fetchTfmPhys, type PhysAcc, type PhysFinal, type PhysResults, type PhysTiming, type PhysVerdict, type TfmPhys } from "./api";
 import { Chart } from "./Chart";
 import { NO_PERSON, PERSON, VerdictChip, WindowNav } from "./ModelCommon";
 import { bridge, finite, sparse } from "./Transformer";
@@ -82,8 +82,9 @@ function Verdict({ name, v, truth, threshold }: { name: string; v: PhysVerdict |
       <div className="text-[11px] font-medium">{name}</div>
       <VerdictChip p={v.p} label={v.label} truth={truth} />
       <div className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground tabular-nums">
-        <span>P per seed:</span>
-        {v.p_seeds.map((p, i) => (
+        {/* the final model: one net on four 40-s crops, the verdict is the smallest P; else one P per seed */}
+        <span>{v.p_crops ? `P per 40-s crop (${(v.crops_s ?? []).map(([a, b]) => `${a}–${b} s`).join(", ")}; verdict = the smallest):` : "P per seed:"}</span>
+        {(v.p_crops ?? v.p_seeds).map((p, i) => (
           <span key={i} className="rounded px-1.5 py-0.5 text-white" style={{ background: p != null && p > threshold ? PERSON : NO_PERSON }}>
             {p == null ? "—" : p.toFixed(3)}
           </span>
@@ -205,6 +206,33 @@ function Timing({ t, title }: { t: PhysTiming | undefined; title: string }) {
   );
 }
 
+/** The final model (seq13pw, one net, crop-min): recomputed from the raw captures through this tab's code vs the final
+ *  deck's P, its accuracy, and its board time. */
+function FinalCheck({ f }: { f: PhysFinal | undefined }) {
+  if (!f?.verify) return <div className="text-[11px] text-muted-foreground">Final model: not checked yet (scripts/verify_deck_model.py).</div>;
+  const v = f.verify;
+  const a = (k: string) => v.accuracy[k];
+  return (
+    <div className="space-y-1 text-[11px] leading-relaxed text-muted-foreground">
+      <div className="text-xs font-medium text-foreground">Final model (seq13pw, seed 3, smallest P of four 40-s crops)</div>
+      <div>
+        Recomputed from the raw captures through this tab&apos;s code: {v.environment_rows.n} environment-row minutes, largest |ΔP| vs the final deck{" "}
+        {v.environment_rows.max_abs_dp_crop_min.toExponential(1)}, {v.environment_rows.verdict_flips} verdicts differ; Day 1 {v.day1_windows.n} windows,{" "}
+        {v.day1_windows.max_abs_dp_crop_min.toExponential(1)}, {v.day1_windows.verdict_flips} differ. Accuracy (KPI#1 / KPI#2 / all): 작은 방{" "}
+        {pct(a("env1")?.kpi1)} / {pct(a("env1")?.kpi2)} / {pct(a("env1")?.all)}, 큰 방 {pct(a("env2")?.kpi1)} / {pct(a("env2")?.kpi2)} / {pct(a("env2")?.all)},
+        가정집 {pct(a("env3")?.kpi1)} / {pct(a("env3")?.kpi2)} / {pct(a("env3")?.all)}; the three rooms {pct(a("env1-3")?.kpi1)} / {pct(a("env1-3")?.kpi2)} /{" "}
+        {pct(a("env1-3")?.all)} %.
+      </div>
+      {f.board && (
+        <div>
+          Board, one core: {f.board.total_s.toFixed(2)} s a judgment (network {f.board.forward_ms.toFixed(1)} ms) vs {f.board.total_full_window_s.toFixed(2)} s
+          with one full-window forward ({f.board.forward_full_window_ms.toFixed(1)} ms). {f.board.machine}. {f.board.note}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Physics({ path, dark }: { path: string; dark: boolean }) {
   const [win, setWin] = useState(0);
   const [data, setData] = useState<TfmPhys | null>(null);
@@ -253,7 +281,10 @@ export function Physics({ path, dark }: { path: string; dark: boolean }) {
         <div className="flex flex-wrap items-baseline gap-2">
           <span className="text-sm font-semibold">Physics channels — seq13pw / seq15pwu</span>
           <span className="text-[11px] text-muted-foreground">
-            the default Transformer's network on physics channels · room calibrated with its five install empty minutes · 1 token a second, one encoder layer (d 16) · 5 seeds averaged · one model per held-out room
+            the default Transformer's network on physics channels · 1 token a second, one encoder layer (d 16) · one model per held-out room ·{" "}
+            {data?.final_model
+              ? `seq13pw = the final model: one net (seed ${data.final_model.seed}), P = the smallest of the four ${data.final_model.verdict.crop_s}-s crops, the rooms calibrated with their five lowest-P minutes picked without labels (scenario C: env3-1's install empty minutes) · seq15pwu: 5 seeds averaged, install empty minutes`
+              : "room calibrated with its five install empty minutes · 5 seeds averaged"}
           </span>
           {busy && data && <span className="text-[11px] text-muted-foreground">updating…</span>}
         </div>
@@ -265,7 +296,7 @@ export function Physics({ path, dark }: { path: string; dark: boolean }) {
           few fixed patterns (a compact scatterer), whether it comes back every swing (a fan) — and give the swing evidence so the network learns how much to
           subtract. No hand-set threshold anywhere. seq15pwu adds the fully swing-removed breathing for weakly seen fans.
           {loeo("seq13pw") && (
-            <> LOEO (KPI#1 / KPI#2): base {pct(loeo("seq17")?.kpi1)} / {pct(loeo("seq17")?.kpi2)}, seq13pw {pct(loeo("seq13pw")?.kpi1)} / {pct(loeo("seq13pw")?.kpi2)},
+            <> LOEO of the 2026-11-12 5-seed models (KPI#1 / KPI#2): base {pct(loeo("seq17")?.kpi1)} / {pct(loeo("seq17")?.kpi2)}, seq13pw {pct(loeo("seq13pw")?.kpi1)} / {pct(loeo("seq13pw")?.kpi2)},
               seq15pwu {pct(loeo("seq15pwu")?.kpi1)} / {pct(loeo("seq15pwu")?.kpi2)}; scenario C {pct(scnc("seq17")?.all)} / {pct(scnc("seq13pw")?.all)} / {pct(scnc("seq15pwu")?.all)}.
               The price: part of the still people seen only in the reflections (scenario C, env2 later sessions), the env3 robot vacuum alone
               (1 → 6 / 7 of 20 windows called a person), and for seq15pwu more missed env2 people (standing / walking 1 → 8 of 14) — see the
@@ -368,6 +399,8 @@ export function Physics({ path, dark }: { path: string; dark: boolean }) {
       {data && (
         <section className="space-y-3 rounded-md border p-3">
           <div className="text-sm font-semibold">Full-dataset check</div>
+          <FinalCheck f={res.final} />
+          <div className="text-xs font-medium">The 2026-11-12 deployment (5 seeds averaged, install empty minutes; TFM_PHYS_MODELS=legacy)</div>
           <Verification r={res} />
         </section>
       )}

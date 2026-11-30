@@ -1,0 +1,7 @@
+hops in window 45, judged 45, span 235 s -> expected 47 hops
+judgment total s: median 4.05, p95 4.50, max 5.21; > 5 s: 2.2 %
+stages median s: FarSense 0.657, breathing lines (bs) 0.367, decode 0.059, ingest 0.077, judge 0.005, plf 0.225, reflection (g15_res, u_g15v) 0.656, steps + swing period 1.180, swing share 0.138, window 0.363
+hop interval s: median 5.00, max 5.09
+stream frames/s per hop: median 47.5, p5 46.5, min 46.2; frames in the 61 s window: median 2868 (47.0 /s)
+P median 0.009; ring 14.5 MB
+JSON {"n": 45, "t_med": 4.0525, "t_p95": 4.5022199999999994, "t_max": 5.2062, "over5": 0.022222222222222223, "fps_med": 47.514125615767654, "fps_p5": 46.538803488946975, "win_fps": 47.01639344262295, "gap_max": 5.089980363845825, "stages": {"FarSense": 0.6574, "breathing lines (bs)": 0.3666, "decode": 0.0595, "ingest": 0.0772, "judge": 0.0048, "plf": 0.2249, "reflection (g15_res, u_g15v)": 0.6559, "steps + swing period": 1.1801, "swing share": 0.1375, "window": 0.3631}}

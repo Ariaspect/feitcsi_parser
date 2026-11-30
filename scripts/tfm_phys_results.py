@@ -6,6 +6,9 @@
 --verify: scripts/verify_tfm_phys.py's summary (every labelled window through the tab's code). --lg / --board:
 scripts/bench_tfm_phys_board.py's output on that machine; the board's probabilities are compared with lg's on the same
 windows. A part not given keeps its value from the existing file. cyphy session 2026-11-12.
+
+The final model (2026-11-30): --final-verify scripts/verify_deck_model.py's verify_deck_summary.json, --final-board
+scripts/bench_deck_board.py's output on the board (one core): shown as the Physics tab's "Final model" block.
 """
 from __future__ import annotations
 
@@ -46,6 +49,8 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--verify"); ap.add_argument("--lg"); ap.add_argument("--lg-machine", default="lg"); ap.add_argument("--lg-note", default="")
     ap.add_argument("--board"); ap.add_argument("--board-machine", default="board"); ap.add_argument("--board-note", default="")
+    ap.add_argument("--final-verify"); ap.add_argument("--final-board"); ap.add_argument("--final-board-machine", default="board")
+    ap.add_argument("--final-board-note", default="")
     a = ap.parse_args()
     res = json.loads(OUT.read_text()) if OUT.exists() else {}
     if a.verify:
@@ -57,6 +62,15 @@ def main() -> None:
         res["lg"] = timing(a.lg, a.lg_machine, a.lg_note)
     if a.board:
         res["board"] = timing(a.board, a.board_machine, a.board_note, lg_raw)
+    if a.final_verify:
+        v = json.loads(Path(a.final_verify).read_text())
+        res.setdefault("final", {})["verify"] = {k: v[k] for k in ("windows", "environment_rows", "day1_windows", "accuracy")}
+    if a.final_board:
+        d = json.loads(Path(a.final_board).read_text()); m = d["median"]
+        res.setdefault("final", {})["board"] = {
+            "machine": f"{a.final_board_machine} (python {d['info']['python']}, numpy {d['info']['numpy']}, cores {d['info']['affinity']})",
+            "note": a.final_board_note, "total_s": m["total"], "total_full_window_s": m["total full window"],
+            "forward_ms": 1e3 * m["calibrate + forward"], "forward_full_window_ms": 1e3 * m["calibrate + forward full window"]}
     res["generated"] = str(date.today())
     OUT.write_text(json.dumps(res, indent=1))
     print("wrote", OUT)

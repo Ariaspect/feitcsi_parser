@@ -13,6 +13,30 @@ The same view serves live capture and offline exploration: the backend never
 returns more cells than the plot has pixels, so cost tracks the viewport rather
 than the file. A 211 MB capture and a 1 MB one open at the same speed.
 
+## Presence detection: the final model
+
+The project's deliverable (Wi-Fi CSI 기반 사람 재실·부재 감지, LG TV board O26 +
+MediaTek MT7921): every 5 s the last 61 s of the board's CSI stream is judged
+"person" or "empty", and machines (fans, a robot vacuum) are not called people.
+
+| Part | Where |
+|---|---|
+| 13 physics channels per second (motion, breathing, machine-vs-person) | `backend/tfm_phys_fast.py` (`series`, `series_grid`); reference arithmetic in `backend/tfm_phys.py` |
+| Empty-room calibration (log, − reference median, ÷ MAD shrunk halfway to the training rooms') | `backend/tfm_phys.py` `calibrate`; streaming: `backend/stream_phys.py` `Reference`, `calibrate` |
+| Network: one-layer Transformer, d 16, 2 heads, FFN 32, CLS, 3,665 parameters | `backend/tfm_model.py` `forward` |
+| **Final model**: one net (seed 3); P = the smallest of the four 40-s crops at 0 / 7 / 14 / 21 s of the window; person if P > 0.5 | `backend/tfm_phys.py` `predict` (`VERDICT`, `crops`), weights `backend/tfm_deck.npz` + `tfm_deck.json` |
+| Realtime tab (laptop server, the board's stream) | `backend/realtime_presence.py` (13F = the final model, scnC fold: trained on 작은 방 + 큰 방 only) |
+| On the board itself (always-on capture + a judgment every 5 s) | `python3 -m backend.stream_run --out DIR --model seq13pw --fold scnC --install 5` |
+| Check against the final deck from the raw captures | `scripts/verify_deck_model.py` |
+| Board timing | `scripts/bench_deck_board.py` |
+
+`TFM_PHYS_MODELS=legacy` restores the 2026-11-12 deployment (5 seeds averaged
+over one full-window forward) for every model.
+
+Results, the scripts behind every number of the final deck, the board load
+tests and the final report (`report/final_report.md`):
+[`experiments/final_deck_20261130/`](experiments/final_deck_20261130/README.md).
+
 ## Prerequisites
 
 Install once on your system:

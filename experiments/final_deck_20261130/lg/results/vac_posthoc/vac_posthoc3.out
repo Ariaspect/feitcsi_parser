@@ -1,0 +1,22 @@
+env1 done
+env2 done
+env3 done
+env3-1 done
+== outer, env1-3 800 min (every method; optimistic)
+                    method  empty  person  vac  vac+p   fan  fan+p  KPI1  KPI2  KPI2_novac  all  env31  vac_env1  vac_env2  vac_env3
+                      deck   97.8    98.6 55.0   97.5  90.0   90.2  98.3  86.1        90.9 91.5   99.0      55.0      85.0      25.0
+                  crop-min  100.0    96.4 75.0   92.5  92.5   88.4  97.7  88.1        90.1 92.4   97.1      70.0      95.0      60.0
+crop-min, lowP by crop-min  100.0    90.5 85.0   92.5  98.3   80.0  94.1  86.7        87.0 90.0   97.1      75.0     100.0      80.0
+               ref-min w.5   97.8    96.8 55.0   97.5  90.8   89.8  97.2  86.1        90.9 91.0   98.1      55.0      85.0      25.0
+                ref-min w0   96.3   100.0 61.7  100.0  96.7   88.0  98.6  87.9        91.9 92.6   97.1      50.0      85.0      50.0
+    crop-min + ref-min w.5  100.0    94.5 75.0   92.5  92.5   87.1  96.6  87.4        89.4 91.5   96.2      70.0      95.0      60.0
+     crop-min + ref-min w0   99.3    97.7 70.0  100.0 100.0   84.9  98.3  88.3        91.2 92.8   94.3      60.0      90.0      60.0
+    crop-min + lowP,mb w.5  100.0    94.5 75.0   92.5  92.5   87.1  96.6  87.4        89.4 91.5   96.2      70.0      95.0      60.0
+           crop-min mb w.5   93.3    94.5 58.3  100.0  87.5   89.3  94.1  85.6        89.9 89.4   96.2      55.0      90.0      30.0
+            crop-min mb w0   95.6    99.1 65.0  100.0  96.7   87.6  97.7  88.1        91.7 92.4   94.3      60.0      80.0      55.0
+          crop-min lowP w0   99.3    98.2 68.3  100.0  98.3   86.7  98.6  88.5        91.7 93.0   96.2      55.0      90.0      60.0
+
+== nested choice among the methods: {'env1': 'crop-min, lowP by crop-min', 'env2': 'crop-min, lowP by crop-min', 'env3': 'crop-min'}
+method  empty  person  vac  vac+p  fan  fan+p  KPI1  KPI2  KPI2_novac  all
+  deck   97.8    98.6 55.0   97.5 90.0   90.2  98.3  86.1        90.9 91.5
+NESTED  100.0    90.5 78.3   92.5 93.3   82.2  94.1  85.6        86.8 89.4
