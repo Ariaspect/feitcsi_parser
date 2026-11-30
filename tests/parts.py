@@ -24,7 +24,8 @@ PARTS: dict[str, tuple[str, ...]] = {
     # the ML tab: AF8 / 11F screen model, the human and anomaly models, ground truth
     "ml": ("test_af8", "test_af8_explain", "test_ml_heads", "test_tfm_calib41", "test_tfm_phys", "test_breath_components", "test_build_ground_truth"),
     # the app shell: capture listing, capture controls, labels, the real-time channel; and this map itself
-    "app": ("test_capture_listing", "test_capture_control", "test_labels_api", "test_parts", "test_realtime"),
+    "app": ("test_capture_listing", "test_capture_control", "test_labels_api", "test_parts", "test_realtime",
+            "test_realtime_presence"),
 }
 
 PART_OF: dict[str, str] = {t: p for p, ts in PARTS.items() for t in ts}
