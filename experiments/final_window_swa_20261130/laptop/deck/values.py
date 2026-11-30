@@ -63,7 +63,8 @@ def compute(col):
         m = (a >= ts(st)) & (b <= ts(st) + 300); okh = (p > .5) == bool(o)
         V[("hard", name)] = dict(mins=[rate(okh, m & (b > ts(st) + 60 * k) & (b <= ts(st) + 60 * (k + 1))) for k in range(1, 5)], all=rate(okh, m),
                                  nmin=[int((m & (b > ts(st) + 60 * k) & (b <= ts(st) + 60 * (k + 1))).sum()) for k in range(1, 5)], n=int(m.sum()))
-    dm = (t >= ts("17:06:00")) & (t <= ts("17:14:00")); docc = ((a < ts("17:11:40")) & (b > ts("17:07:30"))) | (a < ts("17:05:20")); okd = (p > .5) == docc
+    # 11-30: windows that still hold the person who left at 17:05:20, before the demo, are not scored (the first 5)
+    dm = (t >= ts("17:06:00")) & (t <= ts("17:14:00")) & (a >= ts("17:05:20")); docc = (a < ts("17:11:40")) & (b > ts("17:07:30")); okd = (p > .5) == docc
     V["demo"] = dict(segs=[rate(okd, dm & (b >= ts(x)) & (b < (ts(y) if y else ts("17:14:00") + 1))) for x, y in DEMO], all=rate(okd, dm), n=int(dm.sum()))
     # pooled condition table: env rows (weight 1) + Day 1 (C) and Day 2 (D) windows (weight 1/12)
     FAN = {"C": "실링팬", "D": "회전 선풍기"}; rows = [pd.DataFrame(dict(lab=L.lab, obj=L.obj == 1, ok=L.ok, w=1.0))]

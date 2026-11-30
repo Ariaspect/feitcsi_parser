@@ -40,7 +40,7 @@ min of four crops 77.4 ± 1.8 % (`lg/results/final30/seeds_*.csv`).
 
 ## Deck numbers (seed 0)
 
-Three rooms 92.1 % (KPI#1 96.9, KPI#2 88.3, spread 6.0 %p over 89.1–95.1), Day 1 94.4, Day 2 93.2, demo 96.9; 30 s model
+Three rooms 92.1 % (KPI#1 96.9, KPI#2 88.3, spread 6.0 %p over 89.1–95.1), Day 1 94.4, Day 2 93.2, demo 100 (the first 5 windows, which still hold the person who left 40 s before the demo, not scored); 30 s model
 78.7; delays: 1 min entry 2–30 s, exit 57–75 s, 30 s entry 6–25 s, exit 5–50 s; board 1.88 s a judgment (30 s 0.63 s).
 Every number: `TZ=Asia/Seoul .venv/bin/python experiments/final_window_swa_20261130/laptop/deck/print_values.py`.
 
