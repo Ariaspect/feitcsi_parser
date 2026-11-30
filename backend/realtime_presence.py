@@ -6,7 +6,9 @@ already reads (its own board stream, or a running capture's file) instead of in 
 * every frame the monitor reads is decoded once into a ``stream_phys.FrameRing``;
 * every ``HOP_S`` the window ending ``LAG_MS`` before the newest frame -- what a one-minute capture was in training --
   is judged by both models: ``tfm_phys_fast.series_grid`` + calibration + ``tfm_phys.predict`` (> 0.5: occupied) --
-  13F the final model (one net, seed 3, P = the smallest of the four 40-s crops), 15F the 5-seed mean;
+  13F the final model (one net, seed 0, trained on whole windows with SWA, one forward over the window), 15F the 5-seed
+  mean; a window whose CSI rate is under ``tfm_phys.MIN_RATE_HZ`` (30 Hz, none in training) is neither judged nor taken
+  as an install minute (its row says ``skipped: "rate"``);
 * calibration = the room's install reference: the first ``INSTALL_MINUTES`` non-overlapping complete windows after
   "install" is pressed (the room must be empty then), kept in ``REF_PATH`` across restarts;
 * the weights are the ``FOLD`` fold, trained on env1 + env2 only (13F: ``tfm_deck.npz``'s scnC net).
@@ -163,9 +165,12 @@ class PresenceJudge:
         first = int(G["first_stamp"])
         end_wall = (first / 1e3 + SP.WINDOW_S + off) if off is not None else time.time()
         row: dict[str, Any] = {"t": round(end_wall, 3), "first_stamp": first, "frames": int(G["frames"]),
-                               "span_s": round(float(G["span_s"]), 2)}
+                               "span_s": round(float(G["span_s"]), 2), "rate_hz": round(float(s["rate_hz"]), 2)}
+        usable = TP.rate_ok(s["rate_hz"])
+        if not usable:
+            row["skipped"] = "rate"
         with self._lock:
-            if self.installing and (self._install_end is None or first >= self._install_end):
+            if usable and self.installing and (self._install_end is None or first >= self._install_end):
                 self._install.append(X)
                 self._install_first.append(round(end_wall - SP.WINDOW_S, 3))
                 self._install_end = first + int(SP.WINDOW_S * 1000)
@@ -183,7 +188,7 @@ class PresenceJudge:
                     self._install, self._install_first = [], []
                     row["reference_saved"] = True
             refs = self.refs
-        if refs is not None:
+        if refs is not None and usable:
             for m in MODELS:
                 v = SP.judge(X[[CHANNELS.index(c) for c in TP.META["models"][m]["channels"]]], refs[m], FOLD)
                 row[m] = round(float(v["p"]), 5)
@@ -193,7 +198,8 @@ class PresenceJudge:
             self.rows.append(row)
             while self.rows and self.rows[0]["t"] < time.time() - KEEP_S:
                 self.rows.popleft()
-            self.detail = "judging" if refs is not None else "no reference yet: install one with the room empty"
+            self.detail = ("no reference yet: install one with the room empty" if refs is None else "judging" if usable else
+                           f"CSI rate {s['rate_hz']:.1f} Hz is under {TP.MIN_RATE_HZ:.0f} Hz: window not judged")
         return row
 
     # ------------------------------------------------------------------ out

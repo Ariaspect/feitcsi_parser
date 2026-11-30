@@ -1,16 +1,22 @@
 {
  "model": "seq13pw",
- "seed": 3,
- "verdict": {
-  "crop_s": 40,
-  "offsets_s": [
-   0,
-   7,
-   14,
-   21
+ "seed": 0,
+ "training": {
+  "window_tokens": 61,
+  "crop": null,
+  "epochs": 25,
+  "swa_epochs": [
+   13,
+   25
   ],
-  "rule": "min",
-  "threshold": 0.5
+  "seed_rule": "seed 0, fixed before training",
+  "min_rate_hz": 30.0,
+  "script": "experiments/final_window_swa_20261130/lg/scripts/cy_v2_eval.py v1_full_swa"
+ },
+ "verdict": {
+  "rule": "window",
+  "threshold": 0.5,
+  "min_rate_hz": 30.0
  },
  "channels": [
   "s025",
@@ -35,13 +41,13 @@
     "env3",
     "env3-1"
    ],
-   "n_train": 937,
+   "n_train": 935,
    "ref_keys": [
-    "20261012_221025",
-    "20261012_221235",
-    "20261012_222644",
-    "20261012_222434",
-    "20261014_125344"
+    "20261013_033804",
+    "20261013_035318",
+    "20261013_031054",
+    "20261013_031305",
+    "20261013_121122"
    ]
   },
   "env2": {
@@ -53,11 +59,11 @@
    ],
    "n_train": 725,
    "ref_keys": [
-    "20261005_210133",
-    "20261007_155638",
-    "20261002_032403",
-    "20261001_200903",
-    "20261002_021802"
+    "20261019_180922",
+    "20261001_200603",
+    "20261002_022702",
+    "20261005_205817",
+    "20261002_032703"
    ]
   },
   "env3": {
@@ -67,13 +73,13 @@
     "env2",
     "env3-1"
    ],
-   "n_train": 1002,
+   "n_train": 1000,
    "ref_keys": [
-    "20261021_184940",
-    "20261021_183558",
-    "20261021_184307",
-    "20261021_184201",
-    "20261022_115821"
+    "20261022_115821",
+    "20261022_113904",
+    "20261021_143220",
+    "20261022_115505",
+    "20261021_142914"
    ]
   },
   "env3-1": {
@@ -83,13 +89,13 @@
     "env2",
     "env3"
    ],
-   "n_train": 1167,
+   "n_train": 1165,
    "ref_keys": [
-    "20261023_115032",
-    "20261023_115559",
-    "20261023_120442",
-    "20261023_121326",
-    "20261023_120904"
+    "20261023_121749",
+    "20261023_115348",
+    "20261023_115705",
+    "20261023_115243",
+    "20261023_120653"
    ]
   },
   "scnC": {
@@ -98,7 +104,7 @@
     "env1",
     "env2"
    ],
-   "n_train": 892,
+   "n_train": 890,
    "ref_keys": [
     "20261023_111259",
     "20261023_111405",
@@ -110,8 +116,8 @@
  },
  "created": "2026-11-30",
  "sources": {
-  "/home/lg_csi/ml_lab/data/env2data13/lowp5_seq13pw.pkl": "caeb2fdfebc977d9f83cc663488e355c0f126c0f8446a28305a4fbebdde80d00",
-  "/home/lg_csi/ml_lab/data/env2data13/vaccal_demo_nets.pkl": "43b9734004e09b470c899b69534a07482fee5670fa52ad09c26821bbdfe695de",
-  "/home/lg_csi/ml_lab/data/env2data13/cropmin/lowp5_rows.csv": "59830c6addfc9871840df8ff2b1bd103d21295135953c069bacf286d99011d06"
+  "/home/lg_csi/ml_lab/v2/out/v1_full_swa/s0/model.npz": "0ccea7a0e5baa83187bd0e684a46c01fd17479d37c9e3cd2977a13dfb493fde9",
+  "/home/lg_csi/ml_lab/v2/out/v1_full_swa/s0/model.json": "388cb3543f15f95360f7348eda2ff92b89c8e5212f32baf91fee92456e4c14fc",
+  "/home/lg_csi/ml_lab/v2/out/v1_full_swa/s0/loeo_rows.csv": "11d0f78da97d3f507f5c0aa1c8f116185ee23c2c8b171e5ee3d16d6ce2c4dfb0"
  }
 }

@@ -1,5 +1,9 @@
 # experiments/final_deck_20261130
 
+> Superseded on 2026-11-30 by [`../final_window_swa_20261130/`](../final_window_swa_20261130/README.md): the final model is now
+> trained on the whole 61-s window with SWA (seed 0) and judged by one forward per window; the crop-min verdict below
+> is no longer deployed. The board load tests here stay valid (the verdict costs a few ms either way).
+
 The final model and the code, outputs and checks behind every number of the final presentation deck
 (Wi-Fi CSI 기반 사람 재실·부재 감지, 보정수정후 version:
 https://docs.google.com/presentation/d/1RRFsmpjQCIEv6jbgyR-VsuI7N3mHECJTqaYpzPE6-Cw/edit, text of 2026-11-30), plus the

@@ -1965,9 +1965,6 @@ export interface PhysVerdict {
   p: number;
   label: number;
   p_seeds: (number | null)[];
-  /** The final model (seq13pw): P of each 40-s crop; the verdict P is the smallest. Absent for a 5-seed model. */
-  p_crops?: (number | null)[] | null;
-  crops_s?: [number, number][] | null;
   trained_on: string[];
 }
 
@@ -1975,7 +1972,8 @@ export interface PhysVerdict {
 export interface FinalModel {
   model: string;
   seed: number;
-  verdict: { crop_s: number; offsets_s: number[]; rule: string; threshold: number };
+  training: { window_tokens: number; crop: number | null; epochs: number; swa_epochs: [number, number]; seed_rule: string; min_rate_hz: number; script: string };
+  verdict: { rule: string; threshold: number; min_rate_hz: number };
 }
 
 /** Accuracy (%) of one set, overall and by KPI; ``ba`` (balanced accuracy) on the pooled row only. */
@@ -2032,9 +2030,10 @@ export interface PhysResults {
 
 export interface PhysFinalCheck {
   n: number;
-  max_abs_dp_crop_min: number;
-  max_abs_dp_full_window: number;
+  max_abs_dp: number;
   verdict_flips: number;
+  min_rate_hz: number;
+  rate_ok: boolean;
 }
 
 export interface PhysFinal {
@@ -2044,7 +2043,7 @@ export interface PhysFinal {
     day1_windows: PhysFinalCheck;
     accuracy: Record<string, { kpi1: number | null; kpi2: number | null; all: number | null; n: number }>;
   };
-  board?: { machine: string; note: string; total_s: number; total_full_window_s: number; forward_ms: number; forward_full_window_ms: number };
+  board?: { machine: string; note: string; total_s: number; forward_ms: number; total_30s_s: number };
 }
 
 /** /api/tfm-phys: the Physics tab -- seq13pw / seq15pwu (and the 17-channel base, same calibration) on one window
@@ -2064,6 +2063,10 @@ export interface TfmPhys {
   w: number | null;
   room: RoomFold | null;
   reference_minute: boolean;
+  /** The window's CSI rate; the final model was trained on windows of at least min_rate_hz only. */
+  rate_hz: number | null;
+  rate_ok: boolean;
+  min_rate_hz: number;
   verdicts: Record<string, PhysVerdict>;
   threshold: number;
   final_model?: FinalModel | null;

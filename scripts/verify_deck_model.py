@@ -1,16 +1,17 @@
-"""Check that the backend's final model (``backend.tfm_phys`` with ``tfm_deck.npz``: seq13pw, one net, seed 3, crop-min
-verdict) gives the final deck's numbers from the raw captures, through the same code the Physics and Realtime tabs run.
+"""Check that the backend's final model (``backend.tfm_phys`` with ``tfm_deck.npz``: seq13pw, one net, seed 0, trained
+on whole 61-s windows with SWA, one forward per window) gives the final deck's numbers from the raw captures, through the
+same code the Physics and Realtime tabs run.
 
-1. Environment rows (작은 방 env1, 큰 방 env2, 가정집 env3 / env3-1; 905 scored minutes): window [0, 61] s of each
-   capture, ``tfm_phys_fast.series`` + ``tfm_phys.judge`` (the room's low-P5 reference; a reference minute judged with
-   the other four) vs the deck's P (experiments/final_deck_20261130/lg/results/cropmin/lowp5_rows.csv, DD 60):
-   ``p_cmin`` = the crop-min P the deck scores, ``p_base`` = the one full-window P of the same net.
+1. Environment rows (작은 방 env1, 큰 방 env2, 가정집 env3 / env3-1; 903 scored minutes, the two 18.4 Hz captures left
+   out): window [0, 61] s of each capture, ``tfm_phys_fast.series`` + ``tfm_phys.judge`` (the room's low-P5 reference;
+   a reference minute judged with the other four) vs the deck's P (experiments/final_window_swa_20261130/lg/results/final60/loeo_rows.csv).
 2. Day 1 (LG 실생활룸, 2026-10-23 13:23 recording, scenario C fold = the env1 + env2 net with env3-1's install
-   minutes): every 5-s window vs cropmin/scn_C.csv.
-Then the accuracy of each room (KPI#1 = no object, KPI#2 = object) and of Day 1 from the backend's own P.
+   minutes): every 5-s window vs final60/scn_C.csv.
+Then the accuracy of each room (KPI#1 = no object, KPI#2 = object) and of Day 1 from the backend's own P, and the CSI
+rate of every window (all must pass ``tfm_phys.rate_ok``).
 
 Usage (repo root; captures in ./captures, flat, or CSI_CAPTURES=DIR with DIR/<yyyymmdd>/<stem>.bin as on lg):
-  OPENBLAS_NUM_THREADS=1 python scripts/verify_deck_model.py experiments/final_deck_20261130 [NPROC]
+  OPENBLAS_NUM_THREADS=1 python scripts/verify_deck_model.py experiments/final_window_swa_20261130 [NPROC]
 Writes OUT/verify/verify_deck_rows.csv.gz and OUT/verify/verify_deck_summary.json."""
 from __future__ import annotations
 
@@ -50,13 +51,8 @@ def one(job: tuple) -> dict:
     s = TF.series(p, t0, t0 + 61.0, _INDEX[p], channels=TP.META["models"][M]["channels"])
     X = TP.matrix(s["S"], M)
     room = tfm_model.room_for(stem)
-    Z, v = TP.judge(X, M, room, stem if kind == "env" else None)
-    # the same net over the whole window (the deck's p_base), from the same calibrated input
-    f = TP.FOLD[M][room["fold"]]
-    u = (Z - f["mu"][:, None]) / f["sd"][:, None]
-    inp = np.concatenate([np.where(np.isfinite(u), u, 0.0), np.isfinite(X).astype(float)], 0).astype(np.float32).astype(float)
-    pb = float(1 / (1 + np.exp(-TP._forward(TP.NETS[M][room["fold"]][0], inp))))
-    return {"kind": kind, "stem": stem, "t0": t0, "fold": room["fold"], "p": v["p"], "p_full": pb}
+    _, v = TP.judge(X, M, room, stem if kind == "env" else None)
+    return {"kind": kind, "stem": stem, "t0": t0, "fold": room["fold"], "p": v["p"], "rate_hz": s["rate_hz"]}
 
 
 def acc(ok: np.ndarray, obj: np.ndarray) -> dict:
@@ -67,8 +63,8 @@ def acc(ok: np.ndarray, obj: np.ndarray) -> dict:
 def main() -> None:
     assert not TP.LEGACY, "unset TFM_PHYS_MODELS: this checks the final model"
     out = Path(sys.argv[1]); nproc = int(sys.argv[2]) if len(sys.argv) > 2 else 8
-    R = out / "lg" / "results" / "cropmin"
-    A = pd.read_csv(R / "lowp5_rows.csv", dtype={"stem": str}); A = A[A.DD == 60].reset_index(drop=True)
+    R = out / "lg" / "results" / "final60"
+    A = pd.read_csv(R / "loeo_rows.csv", dtype={"stem": str}).reset_index(drop=True)
     C = pd.read_csv(R / "scn_C.csv")
     jobs = [("env", s, 0.0) for s in A.stem] + [("day1", DAY1, float(t)) for t in C.t0]
     a = time.time()
@@ -77,15 +73,14 @@ def main() -> None:
     V = pd.DataFrame(rows)
     E = V[V.kind == "env"].reset_index(drop=True); D = V[V.kind == "day1"].reset_index(drop=True)
     assert (E.stem.to_numpy() == A.stem.to_numpy()).all() and (E.fold.to_numpy() == A.room.to_numpy()).all()
-    E = E.assign(room=A.room, y=A.y, obj=A.obj, deck_p_cmin=A.p_cmin, deck_p_base=A.p_base)
-    D = D.assign(deck_p_cmin=C.p_cmin, deck_p_base=C.p_base)
-    summ = {"windows": len(V), "wall_s": round(time.time() - a, 1), "model": {k: TP.DECK[k] for k in ("model", "seed", "verdict")}}
+    E = E.assign(room=A.room, y=A.y, obj=A.obj, deck_p=A.p_base)
+    D = D.assign(deck_p=C.p_base)
+    summ = {"windows": len(V), "wall_s": round(time.time() - a, 1), "model": {k: TP.DECK[k] for k in ("model", "seed", "training", "verdict")}}
     for name, d in (("environment_rows", E), ("day1_windows", D)):
-        m = np.isfinite(d.deck_p_cmin)
-        summ[name] = {"n": int(m.sum()),
-                      "max_abs_dp_crop_min": float(np.abs(d.p - d.deck_p_cmin)[m].max()),
-                      "max_abs_dp_full_window": float(np.abs(d.p_full - d.deck_p_base)[m].max()),
-                      "verdict_flips": int(((d.p > .5) != (d.deck_p_cmin > .5))[m].sum())}
+        m = np.isfinite(d.deck_p)
+        summ[name] = {"n": int(m.sum()), "max_abs_dp": float(np.abs(d.p - d.deck_p)[m].max()),
+                      "verdict_flips": int(((d.p > .5) != (d.deck_p > .5))[m].sum()),
+                      "min_rate_hz": float(d.rate_hz.min()), "rate_ok": bool(d.rate_hz.map(TP.rate_ok).all())}
     ok = (E.p > .5).to_numpy() == (E.y == 1).to_numpy(); ob = E.obj.to_numpy()
     summ["accuracy"] = {r: acc(ok[E.room == r], ob[E.room == r]) for r in ("env1", "env2", "env3", "env3-1")}
     e13 = E.room.isin(["env1", "env2", "env3"]).to_numpy()

@@ -69,8 +69,8 @@ def main() -> None:
         d = json.loads(Path(a.final_board).read_text()); m = d["median"]
         res.setdefault("final", {})["board"] = {
             "machine": f"{a.final_board_machine} (python {d['info']['python']}, numpy {d['info']['numpy']}, cores {d['info']['affinity']})",
-            "note": a.final_board_note, "total_s": m["total"], "total_full_window_s": m["total full window"],
-            "forward_ms": 1e3 * m["calibrate + forward"], "forward_full_window_ms": 1e3 * m["calibrate + forward full window"]}
+            "note": a.final_board_note, "total_s": m["total"], "forward_ms": 1e3 * m["calibrate + forward"],
+            "total_30s_s": m["30 s total"]}
     res["generated"] = str(date.today())
     OUT.write_text(json.dumps(res, indent=1))
     print("wrote", OUT)

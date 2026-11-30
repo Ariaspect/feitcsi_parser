@@ -1,0 +1,22 @@
+{
+ "info": {
+  "python": "3.12.12",
+  "numpy": "1.26.4",
+  "machine": "aarch64",
+  "node": "LGwebOSTV",
+  "affinity": [
+   3
+  ],
+  "reps": 3
+ },
+ "median": {
+  "index": 0.0927308999998786,
+  "series": 1.794882699999789,
+  "calibrate + forward": 0.0018441699999129924,
+  "total": 1.882234210000206,
+  "30 s series": 0.5340484000000743,
+  "30 s calibrate + forward": 0.0012262999998711166,
+  "30 s total": 0.6309867499996926
+ },
+ "source": "experiments/final_deck_20261130/laptop/board_single/board_deck2.json (full-window columns)"
+}
