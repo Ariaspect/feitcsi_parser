@@ -35,11 +35,12 @@ standardisation, missing -> 0, and each channel's availability in the raw series
 mean, person if P > 0.5. Weights from ``scripts/fit_tfm_phys.py`` (``tfm_phys.npz`` / ``tfm_phys.json``), which checked
 them against the benchmark's saved probabilities. numpy only (runs on the board).
 
-The final model (default since 2026-11-30, the final deck): seq13pw is judged by ONE net, seed 3, with the crop-min
-verdict -- P = the smallest of the four P of the 40-s crops at 0, 7, 14 and 21 s of the 61-s window (each crop sees the
-position rows of its own place in the window), person if P > 0.5. The nets are trained on 40-s crops, so a person shows in
-every crop while a machine burst (a robot vacuum pass) that fills only part of the window does not (``DECK``,
-``tfm_deck.npz`` / ``tfm_deck.json``, exported by experiments/final_deck_20261130/lg/scripts/cy_export_deck_model.py):
+The final model (default since 2026-11-30, the final deck): seq13pw is judged by ONE net, seed 0 (fixed before
+training), trained on the whole 61-s window (no crop) with stochastic weight averaging -- the equal mean of the weights
+after epochs 13 to 25 -- and judged the same way: one forward over the 61-token window, person if P > 0.5. Training left
+out the windows whose CSI rate, (frames - 1) / span, is under 30 Hz (two 18.4 Hz captures), so the streaming deployment
+does not judge such a window either (``MIN_RATE_HZ``, ``rate_ok``). ``DECK``, ``tfm_deck.npz`` / ``tfm_deck.json``,
+exported by experiments/final_window_swa_20261130/lg/scripts/export_final_model.py:
 * folds env1, env2, env3, env3-1 (the environment rows): the net trained on the other rooms; the judged room is
   calibrated by its label-free low-P5 reference -- the 5 of its minutes with the lowest P, picked without labels --
   and a picked minute is judged with the other four;
@@ -100,8 +101,8 @@ _REF_STATS = {m: {r: _stats(REF[m][r]) for r in META["ref_keys"]} for m in MODEL
 
 # ----------------------------------------------------------------------------------------------- final model
 # The final deck's seq13pw (see the module docstring) replaces the 5-seed nets of that model, fold by fold, unless
-# TFM_PHYS_MODELS=legacy. VERDICT holds the crop rule of the models it applies to; a model without one is judged by the
-# mean of its seeds over one full-window forward.
+# TFM_PHYS_MODELS=legacy. VERDICT holds the final model's rule (one net over the whole window, P > 0.5, windows of at
+# least MIN_RATE_HZ); every model is judged by the mean of its nets' P over one full-window forward.
 DECK: dict[str, Any] = json.loads((_HERE / "tfm_deck.json").read_text())
 LEGACY = os.environ.get("TFM_PHYS_MODELS", "deck") == "legacy"
 VERDICT: dict[str, dict[str, Any]] = {}
@@ -114,6 +115,7 @@ if not LEGACY:
         FOLD[_dm][_f] = {k: _D[f"{_dm}_{_f}_{k}"].astype(float) for k in ("mu", "sd", "pool")}
         _DECK_REF.setdefault(_dm, {})[_f] = (list(_info["ref_keys"]), _D[f"{_dm}_{_f}_ref"].astype(float))
     VERDICT[_dm] = DECK["verdict"]
+MIN_RATE_HZ = float(DECK["verdict"]["min_rate_hz"])
 _DECK_STATS: dict[tuple[str, str, str | None], tuple[np.ndarray, np.ndarray]] = {}
 
 
@@ -126,15 +128,9 @@ def _deck_stats(model: str, fold: str, stem: str | None) -> tuple[np.ndarray, np
     return _DECK_STATS[k]
 
 
-def crops(T: int, verdict: dict[str, Any]) -> tuple[int, list[int]]:
-    """Crop length and start tokens for a T-token window: the verdict's own for 61 tokens (40 at 0 / 7 / 14 / 21),
-    scaled for a shorter window, evenly spread from the start to the end (31 tokens: 20 at 0 / 4 / 7 / 11, the crops
-    the 30-s model was trained on)."""
-    if T == 61:
-        return int(verdict["crop_s"]), [int(o) for o in verdict["offsets_s"]]
-    L = int(round(T * verdict["crop_s"] / 61))
-    n = len(verdict["offsets_s"])
-    return L, [int(round((T - L) * i / (n - 1))) for i in range(n)]
+def rate_ok(rate_hz: float | None) -> bool:
+    """Whether a window's CSI rate, (frames - 1) / span of its uniform frames, is one the final model was trained on."""
+    return rate_hz is not None and bool(np.isfinite(rate_hz)) and rate_hz >= MIN_RATE_HZ
 
 
 # ----------------------------------------------------------------------------------------------- series
@@ -207,7 +203,7 @@ def _bs_lines(gf: np.ndarray, fs: float) -> tuple[np.ndarray, np.ndarray]:
 
 def series(path: str | Path, t0: float, t1: float, index: mtk.MTKIndex | None = None,
            channels: list[str] | None = None, timings: dict[str, float] | None = None) -> dict[str, Any]:
-    """{"S": channel -> (61,) raw series, "T": swing period (s), "swing_a", "swing_ab", "w"} of [t0, t1) s from the
+    """{"S": channel -> (61,) raw series, "T": swing period (s), "swing_a", "swing_ab", "w", "rate_hz"} of [t0, t1) s from the
     capture's first frame, for ``channels`` (default: every physics channel). ``timings`` collects seconds per stage.
     The reference arithmetic; the tab computes it with ``backend.tfm_phys_fast.series`` (same values to rounding,
     checked on every labelled window by scripts/verify_tfm_phys_fast.py)."""
@@ -264,7 +260,9 @@ def series(path: str | Path, t0: float, t1: float, index: mtk.MTKIndex | None = 
     if "bs_u" in want:
         S["bs_u"] = _bs_lines(gf - sync_average(gf, T) + np.nanmean(gf, 0), fsf)[0]
     lap("breathing lines (bs)")
-    return {"S": S, "T": T / fs, "swing_a": a, "swing_ab": ab, "w": w}
+    span = float(tt[-1] - tt[0]) if len(tt) > 1 else 0.0
+    return {"S": S, "T": T / fs, "swing_a": a, "swing_ab": ab, "w": w,
+            "rate_hz": (len(tt) - 1) / span if span > 0 else float("nan")}
 
 
 def matrix(S: dict[str, np.ndarray], model: str) -> np.ndarray:
@@ -300,30 +298,12 @@ def calibrate(X: np.ndarray, model: str, room: dict[str, Any], stem: str | None 
     return x
 
 
-def _forward_at(P: dict[str, np.ndarray], x: np.ndarray, s0: int) -> float:
-    """``tfm_model.forward`` on a crop that starts at token ``s0``: the crop gets the position rows s0 .. s0 + T."""
-    if s0 == 0 and x.shape[1] == P["pos"].shape[0]:
-        return _forward(P, x)
-    Q = dict(P)
-    Q["pos"] = P["pos"][s0:]
-    return _forward(Q, x)
-
-
 def predict(Z: np.ndarray, avail: np.ndarray, model: str, fold: str) -> dict[str, Any]:
-    """P of the calibrated (C, T) input; ``avail`` = finite in the raw series. With a crop verdict (the final seq13pw):
-    the one net on each crop, P = the smallest (``p_crops`` lists all four, ``p_seeds`` the one seed's P); else the
-    mean of the seeds' P over the whole window."""
+    """P of the calibrated (C, T) input; ``avail`` = finite in the raw series. The mean of the fold's nets' P over the
+    whole window (the final seq13pw has one net, so P is its P); ``p_seeds`` lists each net's."""
     f = FOLD[model][fold]
     v = (Z - f["mu"][:, None]) / f["sd"][:, None]
     inp = np.concatenate([np.where(np.isfinite(v), v, 0.0), avail.astype(float)], 0).astype(np.float32).astype(float)
-    vd = VERDICT.get(model)
-    if vd is not None:
-        P = NETS[model][fold][0]
-        L, offs = crops(inp.shape[1], vd)
-        pc = [float(1 / (1 + np.exp(-_forward_at(P, inp[:, s0:s0 + L], s0)))) for s0 in offs]
-        p = min(pc)
-        return {"p": p, "label": int(p > vd["threshold"]), "p_seeds": [p], "p_crops": pc,
-                "crops_s": [[s0, s0 + L] for s0 in offs]}
     ps = 1 / (1 + np.exp(-np.array([_forward(P, inp) for P in NETS[model][fold]])))
     p = float(ps.mean())
     return {"p": p, "label": int(p > THRESHOLD), "p_seeds": [float(q) for q in ps]}
@@ -354,8 +334,10 @@ def _cached(path: str, mtime: float, window: int) -> dict[str, Any]:
     from backend import tfm_phys_fast                 # the same values as series(), faster (board timing)
     s = tfm_phys_fast.series(p, t0, t1, idx, timings=tm)
     room = room_for(p.stem)
+    rate = s.get("rate_hz")
     out: dict[str, Any] = {"window": int(window), "windows": [[float(u), float(v)] for u, v in wins],
                            "window_s": [float(t0), float(t1)], "channels": PHYS_CHANNELS,
+                           "rate_hz": None if rate is None else float(rate), "rate_ok": rate_ok(rate),
                            "raw": np.array([s["S"][c] for c in PHYS_CHANNELS]), "swing_period_s": float(s["T"]),
                            "swing_a": s["swing_a"], "swing_ab": s["swing_ab"], "w": s["w"], "room": room,
                            "models": {}, "calibrated": None, "reference_minute": False}

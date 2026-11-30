@@ -1862,8 +1862,7 @@ def tfm_phys_endpoint(
     models = {m: {k: tfm_phys.META["models"][m][k] for k in ("variant", "channels", "log_channels", "calibrated_channels")}
               for m in tfm_phys.MODELS}
     verdicts = {m: {"p": _json_num(v["p"]), "label": int(v["label"]), "p_seeds": [_json_num(x) for x in v["p_seeds"]],
-                    "p_crops": [_json_num(x) for x in v["p_crops"]] if "p_crops" in v else None,
-                    "crops_s": v.get("crops_s"), "trained_on": v["trained_on"]} for m, v in out["models"].items()}
+                    "trained_on": v["trained_on"]} for m, v in out["models"].items()}
     return {
         "file": p.name,
         "window": out["window"],
@@ -1879,10 +1878,14 @@ def tfm_phys_endpoint(
         "w": _json_num(out["w"]),
         "room": _room_json(out["room"]),
         "reference_minute": bool(out["reference_minute"]),
+        # the window's CSI rate; the final model was trained on windows of at least tfm_phys.MIN_RATE_HZ only
+        "rate_hz": _json_num(out["rate_hz"]),
+        "rate_ok": bool(out["rate_ok"]),
+        "min_rate_hz": tfm_phys.MIN_RATE_HZ,
         "verdicts": verdicts,
         "threshold": tfm_phys.THRESHOLD,
-        # the final model's rule for seq13pw (one net, crop-min); None when TFM_PHYS_MODELS=legacy
-        "final_model": None if tfm_phys.LEGACY else {k: tfm_phys.DECK[k] for k in ("model", "seed", "verdict")},
+        # the final model of seq13pw (one net, seed 0, whole-window training + SWA); None when TFM_PHYS_MODELS=legacy
+        "final_model": None if tfm_phys.LEGACY else {k: tfm_phys.DECK[k] for k in ("model", "seed", "training", "verdict")},
         "timings": {k: _json_num(v) for k, v in out["timings"].items()},
         "results": tfm_phys.RESULTS,
         "truth": {"human": truth.get("gt"), "human_source": truth.get("gt_source"),

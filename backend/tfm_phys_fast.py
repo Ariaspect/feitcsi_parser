@@ -602,4 +602,6 @@ def series_grid(G: dict[str, Any], channels: list[str] | None = None, timings: d
     if "bs_u" in want:
         S["bs_u"] = bs_lines(gu, fs, gram)[0]
     lap("breathing lines (bs)")
-    return {"S": S, "T": T / fs, "swing_a": a, "swing_ab": ab, "w": w}
+    span = float(tt[-1] - tt[0]) if len(tt) > 1 else 0.0
+    rate = (len(tt) - 1) / span if span > 0 else float("nan")     # the CSI rate the training's 30 Hz floor applies to
+    return {"S": S, "T": T / fs, "swing_a": a, "swing_ab": ab, "w": w, "rate_hz": rate}

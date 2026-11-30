@@ -1,0 +1,8 @@
+rows 1246 {'env1': 270, 'env2': 442, 'env3': 275, 'env3-1': 110, 'scnC': 149}
+pieces 3547 {'A': 439, 'B': 175, 'C': 1883, 'D': 922, 'DEMO': 98}
+piece errors 0 []
+A: 439 windows; max|p_base - p_s1| 6.6e-01
+B: 175 windows; max|p_base - p_s1| 8.0e-01
+C: 1883 windows; max|p_base - p_s1| 7.7e-01
+D: 922 windows; max|p_base - p_s1| 7.5e-01
+DEMO: 98 windows; max|p_base - cy_demo30_all s1| 6.8e-01

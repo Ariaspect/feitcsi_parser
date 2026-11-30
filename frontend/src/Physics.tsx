@@ -82,9 +82,9 @@ function Verdict({ name, v, truth, threshold }: { name: string; v: PhysVerdict |
       <div className="text-[11px] font-medium">{name}</div>
       <VerdictChip p={v.p} label={v.label} truth={truth} />
       <div className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground tabular-nums">
-        {/* the final model: one net on four 40-s crops, the verdict is the smallest P; else one P per seed */}
-        <span>{v.p_crops ? `P per 40-s crop (${(v.crops_s ?? []).map(([a, b]) => `${a}–${b} s`).join(", ")}; verdict = the smallest):` : "P per seed:"}</span>
-        {(v.p_crops ?? v.p_seeds).map((p, i) => (
+        {/* one P per net: the final model has one, the 5-seed models five */}
+        <span>{v.p_seeds.length === 1 ? "P (one net):" : "P per seed:"}</span>
+        {v.p_seeds.map((p, i) => (
           <span key={i} className="rounded px-1.5 py-0.5 text-white" style={{ background: p != null && p > threshold ? PERSON : NO_PERSON }}>
             {p == null ? "—" : p.toFixed(3)}
           </span>
@@ -206,27 +206,28 @@ function Timing({ t, title }: { t: PhysTiming | undefined; title: string }) {
   );
 }
 
-/** The final model (seq13pw, one net, crop-min): recomputed from the raw captures through this tab's code vs the final
- *  deck's P, its accuracy, and its board time. */
+/** The final model (seq13pw, one net over the whole window): recomputed from the raw captures through this tab's code
+ *  vs the final deck's P, its accuracy, and its board time. */
 function FinalCheck({ f }: { f: PhysFinal | undefined }) {
   if (!f?.verify) return <div className="text-[11px] text-muted-foreground">Final model: not checked yet (scripts/verify_deck_model.py).</div>;
   const v = f.verify;
   const a = (k: string) => v.accuracy[k];
   return (
     <div className="space-y-1 text-[11px] leading-relaxed text-muted-foreground">
-      <div className="text-xs font-medium text-foreground">Final model (seq13pw, seed 3, smallest P of four 40-s crops)</div>
+      <div className="text-xs font-medium text-foreground">Final model (seq13pw, seed 0, trained on whole windows with SWA, one P per window)</div>
       <div>
         Recomputed from the raw captures through this tab&apos;s code: {v.environment_rows.n} environment-row minutes, largest |ΔP| vs the final deck{" "}
-        {v.environment_rows.max_abs_dp_crop_min.toExponential(1)}, {v.environment_rows.verdict_flips} verdicts differ; Day 1 {v.day1_windows.n} windows,{" "}
-        {v.day1_windows.max_abs_dp_crop_min.toExponential(1)}, {v.day1_windows.verdict_flips} differ. Accuracy (KPI#1 / KPI#2 / all): 작은 방{" "}
+        {v.environment_rows.max_abs_dp.toExponential(1)}, {v.environment_rows.verdict_flips} verdicts differ; Day 1 {v.day1_windows.n} windows,{" "}
+        {v.day1_windows.max_abs_dp.toExponential(1)}, {v.day1_windows.verdict_flips} differ; every window at {Math.min(v.environment_rows.min_rate_hz, v.day1_windows.min_rate_hz).toFixed(1)} Hz
+        or more. Accuracy (KPI#1 / KPI#2 / all): 작은 방{" "}
         {pct(a("env1")?.kpi1)} / {pct(a("env1")?.kpi2)} / {pct(a("env1")?.all)}, 큰 방 {pct(a("env2")?.kpi1)} / {pct(a("env2")?.kpi2)} / {pct(a("env2")?.all)},
         가정집 {pct(a("env3")?.kpi1)} / {pct(a("env3")?.kpi2)} / {pct(a("env3")?.all)}; the three rooms {pct(a("env1-3")?.kpi1)} / {pct(a("env1-3")?.kpi2)} /{" "}
         {pct(a("env1-3")?.all)} %.
       </div>
       {f.board && (
         <div>
-          Board, one core: {f.board.total_s.toFixed(2)} s a judgment (network {f.board.forward_ms.toFixed(1)} ms) vs {f.board.total_full_window_s.toFixed(2)} s
-          with one full-window forward ({f.board.forward_full_window_ms.toFixed(1)} ms). {f.board.machine}. {f.board.note}
+          Board, one core: {f.board.total_s.toFixed(2)} s a judgment (calibration + network {f.board.forward_ms.toFixed(1)} ms; a 30-s window{" "}
+          {f.board.total_30s_s.toFixed(2)} s). {f.board.machine}. {f.board.note}
         </div>
       )}
     </div>
@@ -283,7 +284,7 @@ export function Physics({ path, dark }: { path: string; dark: boolean }) {
           <span className="text-[11px] text-muted-foreground">
             the default Transformer's network on physics channels · 1 token a second, one encoder layer (d 16) · one model per held-out room ·{" "}
             {data?.final_model
-              ? `seq13pw = the final model: one net (seed ${data.final_model.seed}), P = the smallest of the four ${data.final_model.verdict.crop_s}-s crops, the rooms calibrated with their five lowest-P minutes picked without labels (scenario C: env3-1's install empty minutes) · seq15pwu: 5 seeds averaged, install empty minutes`
+              ? `seq13pw = the final model: one net (seed ${data.final_model.seed}) trained on whole ${data.final_model.training.window_tokens}-token windows with SWA (epochs ${data.final_model.training.swa_epochs.join("–")}), one P per window, windows under ${data.final_model.verdict.min_rate_hz} Hz not judged in streaming, the rooms calibrated with their five lowest-P minutes picked without labels (scenario C: env3-1's install empty minutes) · seq15pwu: 5 seeds averaged, install empty minutes`
               : "room calibrated with its five install empty minutes · 5 seeds averaged"}
           </span>
           {busy && data && <span className="text-[11px] text-muted-foreground">updating…</span>}
@@ -323,6 +324,8 @@ export function Physics({ path, dark }: { path: string; dark: boolean }) {
                 <b className="text-foreground">{(data.verdicts.seq13pw?.trained_on ?? []).join(" + ")}</b> — they never saw this room · calibrated with{" "}
                 <b className="text-foreground">{data.room.calibrated_with}</b>'s five install empty minutes
                 {data.reference_minute && <b className="text-foreground"> · this window is one of those five minutes: judged in-sample, never scored</b>}
+                {" "}· CSI rate {data.rate_hz == null ? "—" : `${data.rate_hz.toFixed(1)} Hz`}
+                {!data.rate_ok && <b className="text-destructive"> · under {data.min_rate_hz} Hz: the final model was trained without such windows (the Realtime tab does not judge them)</b>}
               </div>
             ) : (
               <div className="text-[11px] text-muted-foreground">Room unknown — no empty-room reference to calibrate against, so no verdict.</div>

@@ -24,7 +24,7 @@ MediaTek MT7921): every 5 s the last 61 s of the board's CSI stream is judged
 | 13 physics channels per second (motion, breathing, machine-vs-person) | `backend/tfm_phys_fast.py` (`series`, `series_grid`); reference arithmetic in `backend/tfm_phys.py` |
 | Empty-room calibration (log, − reference median, ÷ MAD shrunk halfway to the training rooms') | `backend/tfm_phys.py` `calibrate`; streaming: `backend/stream_phys.py` `Reference`, `calibrate` |
 | Network: one-layer Transformer, d 16, 2 heads, FFN 32, CLS, 3,665 parameters | `backend/tfm_model.py` `forward` |
-| **Final model**: one net (seed 3); P = the smallest of the four 40-s crops at 0 / 7 / 14 / 21 s of the window; person if P > 0.5 | `backend/tfm_phys.py` `predict` (`VERDICT`, `crops`), weights `backend/tfm_deck.npz` + `tfm_deck.json` |
+| **Final model**: one net (seed 0, fixed before training) trained on the whole 61-s window with SWA (the mean of the weights after epochs 13–25); P = that net on the whole window, person if P > 0.5; a window whose CSI rate is under 30 Hz is not judged when streaming (the training had none) | `backend/tfm_phys.py` `predict`, `rate_ok` (`VERDICT`, `MIN_RATE_HZ`), weights `backend/tfm_deck.npz` + `tfm_deck.json` |
 | Realtime tab (laptop server, the board's stream) | `backend/realtime_presence.py` (13F = the final model, scnC fold: trained on 작은 방 + 큰 방 only) |
 | On the board itself (always-on capture + a judgment every 5 s) | `python3 -m backend.stream_run --out DIR --model seq13pw --fold scnC --install 5` |
 | Check against the final deck from the raw captures | `scripts/verify_deck_model.py` |
@@ -33,9 +33,12 @@ MediaTek MT7921): every 5 s the last 61 s of the board's CSI stream is judged
 `TFM_PHYS_MODELS=legacy` restores the 2026-11-12 deployment (5 seeds averaged
 over one full-window forward) for every model.
 
-Results, the scripts behind every number of the final deck, the board load
-tests and the final report (`report/final_report.md`):
-[`experiments/final_deck_20261130/`](experiments/final_deck_20261130/README.md).
+Results, the scripts behind every number of the final deck and the final
+report (`report/final_report.md`):
+[`experiments/final_window_swa_20261130/`](experiments/final_window_swa_20261130/README.md).
+The board load tests and the earlier crop-min version of the deck (40-s
+training crops, P = the smallest of four 40-s crops; superseded on
+2026-11-30): [`experiments/final_deck_20261130/`](experiments/final_deck_20261130/README.md).
 
 ## Prerequisites
 
