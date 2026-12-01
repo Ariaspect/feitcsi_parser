@@ -125,8 +125,8 @@ def main():
     if unspecified:
         print(f"\n{unspecified} captures carry none of these fields. They are "
               f"filed under {'/'.join([UNSET] * len(args.by))} rather than guessed; "
-              f"record the fields at capture time (run_experiment.sh --room/"
-              f"--config/--scenario) or backfill with set_meta.py.")
+              f"record the fields at capture time (the capture controls' room and "
+              f"scenario) or backfill with set_meta.py.")
 
     if not args.apply:
         print("\ndry run -- rerun with --apply to build the symlink tree")

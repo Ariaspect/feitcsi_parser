@@ -76,10 +76,10 @@ RATE_TABLE: tuple[dict[str, Any], ...] = (
 METRIC: dict[str, Any] = {
     "name": "self ratio x = 0.5 s step / one-frame step",
     "family": [
-        "Its numerator is the step the sequence models read every second (s025 / s2 / s5 of GRU + 41 and of the "
-        "Transformer tab: median over subcarriers of |r(t) - r(t - L)| / (|r(t)| + |r(t - L)|) on the CSI ratio), "
+        "Its numerator is the step the sequence models read every second (s025 / s2 of the final model's 13 "
+        "channels: median over subcarriers of |r(t) - r(t - L)| / (|r(t)| + |r(t - L)|) on the CSI ratio), "
         "here at L = 0.5 s and on every frame.",
-        "It is the symmetric relative step of the Hybrid 2 frame step (framediff), but on the CSI ratio, which "
+        "It is the symmetric relative step of the frame step (framediff), but on the CSI ratio, which "
         "cancels the receiver's gain steps that make up the raw-amplitude step's loudest tail.",
         "It is divided by its own one-frame step -- the noise of the moment -- so it needs no empty-room "
         "calibration, unlike the 11F / 41F / GRU inputs, which are read against a room's empty minutes.",

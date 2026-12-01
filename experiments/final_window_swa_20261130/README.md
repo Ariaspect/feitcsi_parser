@@ -55,7 +55,10 @@ Every number: `TZ=Asia/Seoul .venv/bin/python experiments/final_window_swa_20261
 | `lg/scripts/cy_v2_ablation.py` | the 18-config ablation on the final recipe (gate: base seed 0 = the deployed rows) -> `lg/results/ablation/` |
 | `lg/scripts/cy_final30.py`, `cy_final30_seeds.py` | the 30 s model on the final recipe (seed 0; 10-seed comparison) -> `lg/results/final30/` |
 | `lg/scripts/export_final_model.py` | writes `backend/tfm_deck.npz` / `.json`; recomputes every P with the backend's arithmetic first |
+| `lg/scripts/export_final30_model.py` | the 30 s model's nets (2026-12-01, for the deliverable): re-runs `cy_final30.py` (deterministic), records every net, checks the re-run against the stored rows (all P equal, max \|ΔP\| 0) and numpy against torch (max \|Δlogit\| 2.8e-6) |
+| `models/tfm_deck30.npz`, `tfm_deck30.json` | the 30 s model's weights in `backend/tfm_deck.npz`'s layout (folds env1, env2, env3, env3-1, scnC; 31 tokens, 3,185 parameters); `backend.tfm_model.forward` runs them |
 | `lg/results/final60/` | the deployed seed-0 rows: `loeo_rows.csv` (903 minutes), `scn_{A,B,C,D}.csv` (5-s windows), `model.json` |
+| `laptop/demo/` | the demo judgment video of the deck (p21; Ours = this model, PoC 21 dB) and the script that drew it (verbatim, scratchpad paths; inputs `lg/results/final60/scn_D.csv` p_base and `experiments/final_deck_20261128/laptop/rtp/poc_demo_t21_80.json`, `poc_off.json`) |
 | `laptop/deck/` | `print_values.py`; `gen_final.py` built the deck update (with `gen.py`, `gen30.py`, `values.py`, `deck.py` and reads of the deck, not included); `delays.py` + `delays_{60,30}.csv` |
 | `verify/` | `scripts/verify_deck_model.py` on lg from the raw captures through the committed backend (903 minutes max |ΔP| 1.8e-7, Day 1 1,877 windows 4.4e-7, no verdict differs, every window ≥ 36.5 Hz); `board_final.json` = the board timing used (full-window columns of the 11-30 board run) |
 | `report/final_report.md` | the final report |

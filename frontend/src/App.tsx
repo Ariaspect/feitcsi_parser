@@ -1,14 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { defaultCapture, fetchCaptureConditions, fetchCaptures, fetchDoppler, fetchFilters, fetchMeta, formatBytes, truncateCaptureName, type CaptureFile, type DopplerMetric, type Filters, type Meta } from "./api";
 import { TWILIGHT } from "./colormap";
-import { FarSense } from "./FarSense";
 import { Heatmap } from "./Heatmap";
-import { Hybrid } from "./Hybrid";
-import { Hybrid2 } from "./Hybrid2";
-import { Classifier } from "./Classifier";
-import { ML } from "./ML";
 import { Physics } from "./Physics";
-import { Transformer } from "./Transformer";
 import { Realtime } from "./Realtime";
 import { CaptureBar, CaptureDetails, CaptureFollow, CaptureProvider } from "./Capture";
 import { PresenceBar } from "./PresenceBar";
@@ -382,8 +376,7 @@ export function App() {
   // Grouping is done here, over what the listing reports, rather than by
   // pointing the API at a directory tree: build_dataset_tree.py can arrange
   // the same captures along any axes, a capture belongs to several groupings
-  // at once, and a second on-disk copy inside captures/ would be listed twice
-  // and picked twice as a calibration reference.
+  // at once, and a second on-disk copy inside captures/ would be listed twice.
   // Every day in the listing, newest first, as "mm-dd" -- no year, no folder.
   const days = (() => {
     const seen = new Map<string, number>();
@@ -714,12 +707,6 @@ export function App() {
             <TabsList>
               <TabsTrigger value="channel">Channel</TabsTrigger>
               <TabsTrigger value="doppler">Doppler</TabsTrigger>
-              <TabsTrigger value="farsense">FarSense</TabsTrigger>
-              <TabsTrigger value="hybrid">Hybrid</TabsTrigger>
-              <TabsTrigger value="hybrid2">Hybrid 2</TabsTrigger>
-              <TabsTrigger value="classifier">Classifier</TabsTrigger>
-              <TabsTrigger value="ml">ML</TabsTrigger>
-              <TabsTrigger value="transformer">Transformer</TabsTrigger>
               <TabsTrigger value="physics">Physics</TabsTrigger>
               <TabsTrigger value="realtime">Realtime</TabsTrigger>
             </TabsList>
@@ -992,63 +979,6 @@ export function App() {
                   </div>
                 )}
               </div>
-            </TabsContent>
-
-            <TabsContent value="farsense">
-              <FarSense
-                path={path}
-                meta={meta}
-                timeLink={timeLink}
-                mimo={mimo}
-                sourceMac={sourceMac}
-                interpolate={interpolate}
-                dark={dark}
-              />
-            </TabsContent>
-
-            <TabsContent value="hybrid">
-              <Hybrid
-                path={path}
-                meta={meta}
-                timeLink={timeLink}
-                mimo={mimo}
-                sourceMac={sourceMac}
-                interpolate={interpolate}
-                dark={dark}
-              />
-            </TabsContent>
-
-            <TabsContent value="hybrid2">
-              <Hybrid2
-                path={path}
-                meta={meta}
-                timeLink={timeLink}
-                mimo={mimo}
-                sourceMac={sourceMac}
-                interpolate={interpolate}
-                dark={dark}
-              />
-            </TabsContent>
-
-            <TabsContent value="classifier">
-              <Classifier
-                path={path}
-                meta={meta}
-                timeLink={timeLink}
-                mimo={mimo}
-                sourceMac={sourceMac}
-                interpolate={interpolate}
-                dark={dark}
-                captures={captures}
-              />
-            </TabsContent>
-
-            <TabsContent value="ml">
-              <ML path={path} dark={dark} />
-            </TabsContent>
-
-            <TabsContent value="transformer">
-              <Transformer path={path} dark={dark} />
             </TabsContent>
 
             <TabsContent value="physics">

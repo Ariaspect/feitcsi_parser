@@ -1,4 +1,4 @@
-"""Tests for backend.tfm_model / backend.tfm_series (the Transformer tab) and backend.calib41 (the ML tab's 41F calibrated model)."""
+"""Tests for backend.tfm_model / backend.tfm_series: the 17-channel base the physics models load (tfm_plf.npz / .json) and its room folds."""
 
 from __future__ import annotations
 
@@ -8,11 +8,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from backend import calib41, tfm_model, tfm_series
+from backend import tfm_model, tfm_series
 
 ROOT = Path(__file__).resolve().parents[1]
 TFM = json.loads((ROOT / "backend" / "tfm_plf.json").read_text())
-C41 = json.loads((ROOT / "backend" / "calib41.json").read_text())
 
 
 def test_channels_and_folds() -> None:
@@ -22,7 +21,6 @@ def test_channels_and_folds() -> None:
         assert len(tfm_model.NETS[f]) == 5
         assert f not in m["trained_on"]
     assert TFM["folds"]["scnC"]["trained_on"] == ["env1", "env2"]
-    assert calib41.FEATURES == C41["features"] and len(calib41.FEATURES) == 41
 
 
 def test_rooms() -> None:
@@ -47,19 +45,3 @@ def test_an_empty_reference_minute_is_calibrated_without_itself() -> None:
     full = tfm_model.calibrate(X, "not-a-reference", room)
     assert not np.allclose(np.nan_to_num(loo), np.nan_to_num(full))
     assert np.allclose(np.nan_to_num(loo[[tfm_model.CH.index("plf_res")]]), np.nan_to_num(X[[tfm_model.CH.index("plf_res")]]))
-
-
-def test_calib41_reproduces_sklearn_and_pushes_are_one_at_a_time() -> None:
-    for row in C41["check"]:
-        values = {f: (np.nan if v is None else v) for f, v in zip(calib41.FEATURES, row["values"])}
-        out = calib41.predict(values, row["stem"], tfm_model.room_for(row["stem"]))
-        assert out["p"] == pytest.approx(row["p"], abs=1e-9)
-        assert out["label"] == int(out["p"] > calib41.THRESHOLD) and len(out["effect"]) == 41
-
-
-def test_calib41_missing_input_is_imputed() -> None:
-    row = C41["check"][1]
-    values = {f: (np.nan if v is None else v) for f, v in zip(calib41.FEATURES, row["values"])}
-    values[calib41.FEATURES[0]] = np.nan
-    out = calib41.predict(values, row["stem"], tfm_model.room_for(row["stem"]))
-    assert out["imputed"][0] and 0.0 <= out["p"] <= 1.0

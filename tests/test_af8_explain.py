@@ -1,4 +1,4 @@
-"""Tests for backend.af8_explain and /api/af8 -- what the ML tab draws."""
+"""Tests for backend.af8_explain -- the AF8 features and the series behind them, and the 60 s windows the Physics tab cuts a capture into."""
 
 from __future__ import annotations
 
@@ -6,11 +6,9 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from fastapi.testclient import TestClient
 
 from backend import af8, af8_env1, af8_explain
-from backend.app import app
-from tests.test_hybrid2 import _capture
+from tests.test_af8 import _capture
 
 
 def test_a_short_capture_is_one_window_and_a_long_one_is_cut_in_minutes() -> None:
@@ -76,15 +74,3 @@ def test_the_model_breakdown_adds_up(tmp_path: Path) -> None:
     assert m["logit"] == pytest.approx(m["intercept"] + sum(m["contribution"]), rel=1e-12)
     assert 1 / (1 + np.exp(-m["logit"])) == pytest.approx(out["p_person"], rel=1e-12)
 
-
-def test_the_endpoint(tmp_path: Path) -> None:
-    p = _capture(tmp_path, n=4000)
-    client = TestClient(app)
-    res = client.get("/api/af8", params={"path": str(p), "window": 1})
-    assert res.status_code == 200, res.text
-    assert "NaN" not in res.text
-    body = res.json()
-    assert body["window"] == 1 and len(body["windows"]) == 3
-    assert set(body["features"]) == set(af8_env1.FEATURES)
-    assert body["camera"] is not None                 # the fixture carries a _cv.json
-    assert client.get("/api/af8", params={"path": str(p), "window": 3}).status_code == 400

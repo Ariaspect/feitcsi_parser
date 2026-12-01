@@ -1,5 +1,6 @@
 """Tests for the e2e deployment (user 2026-11-18): backend.e2e_np (numpy inference), backend.stream_e2e (the
-streaming window, calibration and judgment) and the bundle backend/e2e_deploy (experiments/e2e/deploy_bundle.py)."""
+streaming window, calibration and judgment) and the bundle backend/e2e_deploy (experiments/e2e/deploy_bundle_xt.py:
+the deck's E2E model)."""
 
 from __future__ import annotations
 
@@ -25,7 +26,7 @@ def test_bundle_folds_never_see_the_judged_room() -> None:
         for s in SE.META["seeds"]:
             assert (SE.BUNDLE / f"{fold}__s{s}.npz").exists()
     assert folds["scnC"] == ["env1", "env2"]
-    assert SE.META["model"] == "sbo.B.lfhftl.st16.att.noaug" and SE.META["seeds"] == [0, 1, 2]
+    assert SE.META["model"] == "sbo.B.lfhftl.st16.att.noaug.xt" and SE.META["seeds"] == [0, 1, 2]
 
 
 def test_bundle_reproduces_the_evaluated_verdicts() -> None:

@@ -12,10 +12,39 @@ import numpy as np
 import pytest
 
 from backend import af8
-from tests.test_hybrid2 import _capture
+from tests.test_mtk import band, group_records, write
 
 REPO = Path(__file__).resolve().parent.parent
 CAPTURES = Path("/home/cyphy/feitcsi_parser/captures")
+
+
+def _capture(tmp_path: Path, n: int = 4000) -> Path:
+    """200 s at 20 Hz: still, then a moving occupant from 80 s to 140 s.
+
+    The modulation rides slot 0 AND slot 1 so both the raw amplitude and the
+    ratio move, and the camera sidecar marks the same minute as a person.
+    """
+    tpi0 = band(seed=1)
+    tpi1 = band(seed=2)
+    rng = np.random.default_rng(7)
+    blob = []
+    for g in range(n):
+        t = 0.05 * g
+        mod = 1.0 + 0.01 * rng.standard_normal()
+        if 80.0 <= t < 140.0:
+            mod *= 1.0 + rng.uniform(-0.5, 0.5)
+        blob.append(group_records(
+            g, {(0, 0): tpi0 * mod, (1, 0): tpi1 * (2.0 - mod)}, ts=1000 + 50 * g,
+        ))
+    p = write(tmp_path, b"".join(blob), "hybrid2.bin")
+    base = 1_700_000_000.0
+    frames = [
+        {"epoch": base + s, "n": 1 if 80 <= s < 140 else 0,
+         "max_conf": 0.9 if 80 <= s < 140 else 0.0}
+        for s in range(200)
+    ]
+    p.with_name("hybrid2_cv.json").write_text(json.dumps({"frames": frames}))
+    return p
 
 NAN = float("nan")
 # The implementation guide's §8-1: stem -> (window end, the ten features, p(person)).

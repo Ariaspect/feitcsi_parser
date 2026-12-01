@@ -127,6 +127,9 @@ class Cfg:
     binpool: str = "msx"             # SCNet pooling over bins: msx = mean/std/max, q = mean/std/max/quartiles/median
     acpool: int = 0                  # > 0: also pool the normalised temporal autocorrelation of the final feature
                                      #      maps at lags 1..acpool (feature steps), a generic periodicity descriptor
+    sub: str = ""                    # spectral branches, subtractive calibration (11-18, user: "빼기 보정"): "" off |
+                                     # sub: per-bin log spectrum minus the median of the window's reference empties
+                                     # (bin x frequency) | subz: also / MAD shrunk halfway to a dataset pool (sbo only)
     extra: dict = field(default_factory=dict)
 
     def key(self) -> str:
@@ -200,7 +203,57 @@ class Batcher:
         st = self.cfg.stride
         return offset[:, None] + st * torch.arange(self.nb, device=offset.device)[None, :]
 
-    def get(self, idx: torch.Tensor, start: torch.Tensor, offset: torch.Tensor, crop: int, train: bool) -> torch.Tensor:
+    @torch.no_grad()
+    def set_sub_refs(self, groups: dict[int, tuple[np.ndarray, np.ndarray]], grp_of_row: np.ndarray,
+                     pool: dict[str, torch.Tensor] | None = None) -> dict[str, torch.Tensor]:
+        """Subtractive calibration (cfg.sub): per reference group g = (rows of its empty minutes, the (245,) divisor
+        the windows judged against it use), the median and MAD over its crops (minutes x test starts [x frames]) of
+        every bin's log spectrum per branch; grp_of_row (N,) = the group each window is judged against (-1: none).
+        pool: the MAD dataset constant per branch (F,) for subz; computed here from the groups when None.
+        Returns the pool used."""
+        kinds = [k for k in self.cfg.specbr.split("+") if k]
+        dev = self.X.device
+        G = max(groups) + 1
+        med: dict = {k: None for k in kinds}
+        mad: dict = {k: None for k in kinds}
+        st = test_starts(self.cfg.crop)
+        for g, (rows, scale) in groups.items():
+            ii = torch.as_tensor(np.repeat(np.asarray(rows), len(st)), device=dev)
+            ss = torch.as_tensor(np.tile(st, len(rows)), device=dev)
+            S = torch.as_tensor(np.asarray(scale, np.float32), device=dev)[None].expand(ii.numel(), -1).contiguous()
+            for o in range(self.cfg.stride):
+                of = torch.full_like(ii, o)
+                x = self.get(ii, ss, of, self.cfg.crop, train=False, S_rows=S)
+                bi = self.bins(of[:1])[0]
+                for k in kinds:
+                    L = logspec(k, x)                                                  # (n, nb, F[, frames])
+                    L = L.permute(1, 2, 0, 3).flatten(2) if L.dim() == 4 else L.permute(1, 2, 0)   # (nb, F, values)
+                    m = L.median(-1).values
+                    d = (L - m[..., None]).abs().median(-1).values * 1.4826
+                    if med[k] is None:
+                        med[k] = torch.zeros(G, N_BINS, m.shape[1], device=dev)
+                        mad[k] = torch.ones(G, N_BINS, m.shape[1], device=dev)
+                    med[k][g, bi] = m
+                    mad[k][g, bi] = d.clamp(min=1e-3)
+        if pool is None:
+            used = self.bins(torch.arange(self.cfg.stride, device=dev)).flatten()
+            gs = torch.as_tensor(sorted(groups), device=dev)
+            pool = {k: mad[k][gs][:, used].flatten(0, 1).median(0).values for k in kinds}
+        self.sub_med = med
+        self.sub_sd = {k: torch.exp(0.5 * torch.log(mad[k]) + 0.5 * torch.log(pool[k])[None, None])
+                       if self.cfg.sub == "subz" else torch.ones_like(mad[k]) for k in kinds}
+        self.sub_grp = torch.as_tensor(np.asarray(grp_of_row), device=dev, dtype=torch.long)
+        return pool
+
+    def sub_refs(self, idx: torch.Tensor, offset: torch.Tensor) -> dict[str, tuple[torch.Tensor, torch.Tensor]]:
+        """{branch: (median, sd)} of each window's reference group on its bins, (b, nb, F) each."""
+        g = self.sub_grp[idx]
+        assert bool((g >= 0).all()), "window without a reference group"
+        bi = self.bins(offset)
+        return {k: (self.sub_med[k][g[:, None], bi], self.sub_sd[k][g[:, None], bi]) for k in self.sub_med}
+
+    def get(self, idx: torch.Tensor, start: torch.Tensor, offset: torch.Tensor, crop: int, train: bool,
+            S_rows: torch.Tensor | None = None) -> torch.Tensor:
         dev = self.X.device
         b = idx.numel()
         t = start[:, None] + torch.arange(crop, device=dev)[None, :]                  # (b, crop)
@@ -208,7 +261,7 @@ class Batcher:
         RE, IM = [], []
         for X, S in [(self.X, self.S)] + list(self.extra):
             x = X[idx[:, None, None], t[:, :, None], bi[:, None, :]].float()           # (b, crop, nb, 2)
-            s = S[idx[:, None], bi]                                                    # (b, nb)
+            s = S[idx[:, None], bi] if S_rows is None else torch.gather(S_rows, 1, bi)  # (b, nb)
             RE.append(x[..., 0] / s[:, None, :]); IM.append(x[..., 1] / s[:, None, :])
         re, im = torch.stack(RE, -1), torch.stack(IM, -1)                              # (b, crop, nb, k)
         if train:
@@ -326,26 +379,43 @@ class SpecBranch(nn.Module):
                                  Res1d(32 * m, 48 * m, 5, 2, norm), Res1d(48 * m, 64 * m, 5, 2, norm))
         self.out = 128 * m
 
-    def spectra(self, x):
-        z = torch.complex(x[:, :, 0].float(), x[:, :, 1].float())          # (b, nb, T)
-        z = z - z.mean(-1, keepdim=True)
-        if self.kind == "lf":
-            b, nb, T = z.shape
-            z = z[..., : T // 10 * 10].reshape(b, nb, T // 10, 10).mean(-1)
-            w = torch.hann_window(z.shape[-1], device=z.device)
-            P = (torch.fft.fft(z * w).abs() ** 2) / w.square().sum()
-        else:
-            seg = z.unfold(-1, 128, 64)                                       # (b, nb, nseg, 128)
-            w = torch.hann_window(128, device=z.device)
-            P = ((torch.fft.fft(seg * w).abs() ** 2) / w.square().sum()).mean(2)
-        L = torch.log(torch.fft.fftshift(P, dim=-1) + 1e-4)                 # (b, nb, F)
+    def spectra(self, x, ref=None):
+        L = logspec(self.kind, x)                                           # (b, nb, F)
+        if ref is not None:                                                 # subtractive calibration (cfg.sub)
+            L = (L - ref[0]) / ref[1]
         return self.pool(L)                                                 # (b, k, F)
 
-    def forward(self, x):
+    def forward(self, x, ref=None):
         with torch.autocast("cuda", enabled=False):
-            S = self.spectra(x)
+            S = self.spectra(x, ref)
         h = self.cnn(S)
         return torch.cat([h.mean(-1), h.amax(-1)], 1)
+
+
+def logspec(kind: str, x: torch.Tensor) -> torch.Tensor:
+    """The per-bin log power of a spectral branch before the pooling over bins: lf / hf (b, nb, F), the 2-D kinds
+    (b, nb, F, frames)."""
+    z = torch.complex(x[:, :, 0].float(), x[:, :, 1].float())              # (b, nb, T)
+    z = z - z.mean(-1, keepdim=True)
+    if kind in SpecBranch2D.GRID:
+        d, segl, hop = SpecBranch2D.GRID[kind]
+        if d > 1:
+            b, nb, T = z.shape
+            z = z[..., : T // d * d].reshape(b, nb, T // d, d).mean(-1)
+        seg = z.unfold(-1, segl, hop)                                       # (b, nb, frames, seg)
+        w = torch.hann_window(segl, device=z.device)
+        P = (torch.fft.fft(seg * w).abs() ** 2) / w.square().sum()
+        return torch.log(torch.fft.fftshift(P, dim=-1) + 1e-4).transpose(2, 3)   # (b, nb, F, frames)
+    if kind == "lf":
+        b, nb, T = z.shape
+        z = z[..., : T // 10 * 10].reshape(b, nb, T // 10, 10).mean(-1)
+        w = torch.hann_window(z.shape[-1], device=z.device)
+        P = (torch.fft.fft(z * w).abs() ** 2) / w.square().sum()
+    else:
+        seg = z.unfold(-1, 128, 64)                                         # (b, nb, nseg, 128)
+        w = torch.hann_window(128, device=z.device)
+        P = ((torch.fft.fft(seg * w).abs() ** 2) / w.square().sum()).mean(2)
+    return torch.log(torch.fft.fftshift(P, dim=-1) + 1e-4)                 # (b, nb, F)
 
 
 class BinPool(nn.Module):
@@ -406,22 +476,15 @@ class SpecBranch2D(nn.Module):
                                  Res2d(32 * m, 48 * m, (3, 3), (2, 2), norm), Res2d(48 * m, 64 * m, (3, 3), (2, 2), norm))
         self.out = 128 * m
 
-    def spectra(self, x):
-        z = torch.complex(x[:, :, 0].float(), x[:, :, 1].float())          # (b, nb, T)
-        z = z - z.mean(-1, keepdim=True)
-        if self.dec > 1:
-            b, nb, T = z.shape
-            d = self.dec
-            z = z[..., : T // d * d].reshape(b, nb, T // d, d).mean(-1)
-        seg = z.unfold(-1, self.seg, self.hop)                              # (b, nb, frames, seg)
-        w = torch.hann_window(self.seg, device=z.device)
-        P = (torch.fft.fft(seg * w).abs() ** 2) / w.square().sum()
-        L = torch.log(torch.fft.fftshift(P, dim=-1) + 1e-4).transpose(2, 3)  # (b, nb, F, frames)
+    def spectra(self, x, ref=None):
+        L = logspec(self.kind, x)                                           # (b, nb, F, frames)
+        if ref is not None:                                                 # subtractive calibration (cfg.sub)
+            L = (L - ref[0][..., None]) / ref[1][..., None]
         return self.pool(L)                                                 # (b, k, F, frames)
 
-    def forward(self, x):
+    def forward(self, x, ref=None):
         with torch.autocast("cuda", enabled=False):
-            S = self.spectra(x)
+            S = self.spectra(x, ref)
         h = self.cnn(S).flatten(2)
         return torch.cat([h.mean(-1), h.amax(-1)], 1)
 
@@ -666,11 +729,11 @@ class SBOnly(nn.Module):
         self.head = Head(0, cfg.drop, 0, sum(b.out for b in self.sb))
         self.c = 0
 
-    def pool(self, x):
-        return torch.cat([b(x) for b in self.sb], 1)
+    def pool(self, x, ref=None):
+        return torch.cat([b(x) if ref is None else b(x, ref[b.kind]) for b in self.sb], 1)
 
-    def forward(self, x):
-        return self.head.fc(self.head.drop(self.pool(x))).squeeze(1)
+    def forward(self, x, ref=None):
+        return self.head.fc(self.head.drop(self.pool(x, ref))).squeeze(1)
 
 
 ARCH = {"cnn1d": CNN1D, "scnet": SCNet, "spec": SpecNet, "conv2d": Conv2DNet, "patchtf": PatchTF, "sbo": SBOnly}
@@ -806,6 +869,7 @@ def bneck_logit(model, x, sec: int):
 def fit(cfg: Cfg, bat: Batcher, idx: np.ndarray, y: np.ndarray, w: np.ndarray, seed: int,
         rooms: np.ndarray | None = None, init: dict | None = None, log=None) -> nn.Module:
     dev = bat.X.device
+    assert not cfg.sub or (cfg.arch == "sbo" and not cfg.adv and not cfg.aux and not cfg.refmode), "sub: plain sbo only"
     torch.manual_seed(seed); np.random.seed(seed)
     model = build(cfg, bat.nb, bat.cin).to(dev)
     if init is not None:
@@ -877,7 +941,7 @@ def fit(cfg: Cfg, bat: Batcher, idx: np.ndarray, y: np.ndarray, w: np.ndarray, s
                     if fm.any():
                         loss = loss + cfg.aux * ((pa - torch.nan_to_num(tg)) ** 2 * fm).sum() / fm.sum()
                 elif adv is None:
-                    lo = model(x)
+                    lo = model(x, bat.sub_refs(I[j], off)) if cfg.sub else model(x)
                     loss = (F.binary_cross_entropy_with_logits(lo.float(), yy, reduction="none") * W[j]).mean()
                 else:
                     e = pooled(model, x)

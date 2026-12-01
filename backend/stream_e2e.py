@@ -1,7 +1,8 @@
 """Streaming e2e model (user 2026-11-18: "앞으로 e2e 모델은 현재 후보로 배포해"): sbo.B.lfhftl.st16.att.noaug on the
 always-on board stream -- every 5 s the last 61 s, the same windows as the 15F streaming test (user 11-17).
 
-Model (bundle ``backend/e2e_deploy``, made by experiments/e2e/deploy_bundle.py on lg): spectral branches lf / hf / tl
+Model (bundle ``backend/e2e_deploy``, made by experiments/e2e/deploy_bundle_xt.py on lg: the deck's E2E model, the same
+architecture refit on the all-data training set, sbo.B.lfhftl.st16.att.noaug.xt): spectral branches lf / hf / tl
 on 15-bin subsets (every 16th grid bin), test inputs 3 crops (0 / 10 / 20 s) x bin offsets 0 / 8 x seeds 0-2, person
 if the mean logit > 0. ``fold`` picks the weights: the room the model never saw (env1, env2, env3, env3-1) or scnC
 (env1 + env2).

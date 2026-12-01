@@ -15,15 +15,12 @@ PARTS: dict[str, tuple[str, ...]] = {
            "test_lattice", "test_filters", "test_static_cache"),
     # per-frame signal processing and the views drawn from it
     "signal": ("test_ratio", "test_phase", "test_preprocess", "test_agc", "test_cir", "test_doppler",
-               "test_doppler_api", "test_spectro", "test_framediff", "test_motion", "test_motionsig"),
-    # presence detectors: breathing, FarSense, the hybrid detectors, the LG pipeline, camera truth
-    "presence": ("test_presence", "test_presence_api", "test_breathing", "test_farsense", "test_hybrid",
-                 "test_hybrid2", "test_hybrid2_calc", "test_lgdetect", "test_lgproc", "test_truth"),
-    # the classifier tab: the feature bank, Liu columns, the 11F columns, feature marks
-    "classifier": ("test_classifier", "test_liu_features", "test_feature_marks", "test_ml_columns"),
-    # the ML tab: AF8 / 11F screen model, the human and anomaly models, ground truth
-    "ml": ("test_af8", "test_af8_explain", "test_ml_heads", "test_tfm_calib41", "test_tfm_phys", "test_breath_components", "test_build_ground_truth",
-           "test_stream_e2e"),
+               "test_doppler_api", "test_spectro", "test_framediff"),
+    # presence building blocks: the presence pipeline, FarSense, the LG pipeline, camera truth
+    "presence": ("test_presence", "test_presence_api", "test_farsense", "test_lgdetect", "test_lgproc", "test_truth"),
+    # the models: AF8 / 11F features, the physics models and their 17-channel base, the E2E runtime, ground truth
+    "ml": ("test_af8", "test_af8_explain", "test_tfm_calib41", "test_tfm_phys", "test_breath_components",
+           "test_build_ground_truth", "test_stream_e2e"),
     # the app shell: capture listing, capture controls, labels, the real-time channel; and this map itself
     "app": ("test_capture_listing", "test_capture_control", "test_labels_api", "test_parts", "test_realtime",
             "test_realtime_presence"),

@@ -4,8 +4,7 @@ import { ChartBusy } from "@/components/ChartBusy";
 import { Button } from "@/components/ui/button";
 import { fetchTfmPhys, type PhysAcc, type PhysFinal, type PhysResults, type PhysTiming, type PhysVerdict, type TfmPhys } from "./api";
 import { Chart } from "./Chart";
-import { NO_PERSON, PERSON, VerdictChip, WindowNav } from "./ModelCommon";
-import { bridge, finite, sparse } from "./Transformer";
+import { NO_PERSON, PERSON, VerdictChip, WindowNav, bridge, finite, sparse } from "./ModelCommon";
 
 // The Physics tab (backend/tfm_phys.py): the default Transformer's network with physics channels in place of the
 // reflection and breathing channels that machines fool -- seq13pw and seq15pwu of the challenger benchmark's

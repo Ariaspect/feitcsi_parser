@@ -48,6 +48,7 @@ VARS = {
     "coh": dict(specbr="clf+cmf+chf"), "all4c": dict(specbr="lf+hf+tf+tl+clf+cmf+chf"),
     "lfhfc": dict(specbr="lf+hf+clf+cmf+chf"),
     "aux": dict(aux=0.5), "aux2": dict(aux=2.0), "auxp": dict(aux=0.5, aux_ch="phys13"), "auxs": dict(aux=0.5, aux_ch="seq17"),
+    "sub": dict(sub="sub"), "subz": dict(sub="subz"),
 }
 
 

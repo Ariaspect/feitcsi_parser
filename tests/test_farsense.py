@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from fastapi.testclient import TestClient
 
 from backend import farsense as fz
 
@@ -254,12 +253,11 @@ def test_a_band_the_window_cannot_hold_is_refused() -> None:
 
 
 # --------------------------------------------------------------------------- #
-#  The endpoint                                                                #
+#  A synthetic capture                                                         #
 # --------------------------------------------------------------------------- #
 
 from pathlib import Path  # noqa: E402
 
-from backend.app import app  # noqa: E402
 from tests.test_mtk import band, group_records, write  # noqa: E402
 
 
@@ -278,37 +276,6 @@ def _mtk_capture_with_a_chest(tmp_path: Path, rpm: float = 15.0, n: int = 1200) 
             group_records(g, {(0, 0): tpi0, (1, 0): tpi1 * breath * noise}, ts=1000 + 50 * g)
         )
     return write(tmp_path, b"".join(blob), "chest.bin")
-
-
-def test_endpoint_reads_the_chest_and_returns_a_detail(tmp_path: Path) -> None:
-    p = _mtk_capture_with_a_chest(tmp_path)
-    client = TestClient(app)
-    r = client.get("/api/farsense", params={"path": str(p), "t0": 0.0, "t1": 60.0, "detail_t": 30.0})
-    assert r.status_code == 200, r.text
-    body = r.json()
-    n = len(body["time_s"])
-    assert n > 0
-    for key in ("stationary", "rpm", "acf_peak_norm", "bnr_max", "n_selected", "best_sc"):
-        assert len(body[key]) == n
-    assert len(body["bnr_map"]) == len(body["sc_index"])
-    assert all(len(row) == n for row in body["bnr_map"])
-    assert len(body["pattern"]) == len(body["pattern_t"])
-    rates = [v for v in body["rpm"] if v is not None]
-    assert rates and abs(float(np.median(rates)) - 15.0) < 0.5
-    d = body["detail"]
-    assert d is not None
-    assert abs(d["t_s"][0] + body["window_seconds"] / 2 - 30.0) <= body["hop"] / body["fs_hz"] + 1e-6
-    assert len(d["iq"]) == body["win"]
-    assert "NaN" not in r.text
-
-
-def test_endpoint_refuses_a_window_that_cannot_hold_one_period(tmp_path: Path) -> None:
-    p = _mtk_capture_with_a_chest(tmp_path, n=400)
-    r = TestClient(app).get(
-        "/api/farsense", params={"path": str(p), "t0": 0.0, "t1": 20.0, "window_seconds": 4.0}
-    )
-    assert r.status_code == 400
-    assert "cannot hold" in r.json()["detail"]
 
 
 def test_a_detail_request_reuses_the_cached_sweep(tmp_path: Path) -> None:

@@ -8,10 +8,8 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from fastapi.testclient import TestClient
 
-from backend import framediff, hybrid
-from backend.app import app
+from backend import framediff
 from tests.test_mtk import band, group_records, write
 
 FS = 20.0
@@ -273,20 +271,6 @@ def test_the_gate_is_part_of_the_cache_key(tmp_path: Path) -> None:
     assert a["gain_gated"] is False and b["gain_gated"] is True
 
 
-def test_the_endpoint_passes_the_gate_through(tmp_path: Path) -> None:
-    p = _capture_with_a_visit(tmp_path, n=400)
-    client = TestClient(app)
-    off = client.get("/api/frame-diff", params={
-        "path": str(p), "t0": 0.0, "t1": 200.0}).json()
-    on = client.get("/api/frame-diff", params={
-        "path": str(p), "t0": 0.0, "t1": 200.0, "gate_gain": "true"}).json()
-    assert off["summary"]["gain_gated"] is False
-    assert on["summary"]["gain_gated"] is True
-    assert off["summary"]["n_gain_crossed"] == on["summary"]["n_gain_crossed"]
-    # Gating can only remove steps, never add them.
-    assert on["summary"]["steps_measured"] <= off["summary"]["steps_measured"]
-
-
 # --------------------------------------------------------------------------- #
 #  Decimation                                                                  #
 # --------------------------------------------------------------------------- #
@@ -407,31 +391,6 @@ def test_the_visit_reads_louder_than_the_still_stretches(tmp_path: Path) -> None
     assert np.all(np.abs(mag[np.isfinite(mag)]) < 1.0)
 
 
-def test_it_is_the_hybrid_amplitude_channel_on_the_bounded_axis(tmp_path: Path) -> None:
-    """Cross-module: the same decode, the same fold, one monotone map apart.
-
-    If these ever disagree, one of the two panels has changed what it reads
-    and the docstring's claim that they are one series is stale.
-
-    The fixture is uniform -- one MAC, one mode, one width -- so the two
-    selections coincide. On a real capture they do not: this module enforces a
-    uniform frame set and hybrid takes whatever it was filtered to, which is
-    the point of test_the_frame_set_is_made_uniform below.
-    """
-    from backend.tiles import get_index
-
-    framediff.reset_cache()
-    p = _capture_with_a_visit(tmp_path, n=600)
-    index = get_index(p)
-    times = np.asarray(index.times, dtype=float)
-    ids = np.flatnonzero((times >= 0.0) & (times <= 200.0))
-    theirs = hybrid.amplitude_diff(p, index, ids)
-    ours = framediff.capture_steps(p, 0.0, 200.0)["magnitude"]
-    both = np.isfinite(theirs) & np.isfinite(ours)
-    assert both.sum() > 500
-    assert np.allclose(ours[both], framediff.db_to_unit(theirs[both]), atol=1e-9)
-
-
 def test_a_range_with_one_frame_is_a_clear_refusal(tmp_path: Path) -> None:
     p = _capture_with_a_visit(tmp_path, n=40)
     with pytest.raises(ValueError, match="fewer than 2 frames"):
@@ -525,16 +484,6 @@ def test_a_capture_without_the_strict_mode_still_yields_a_uniform_set(tmp_path: 
     assert "no 2x1 frames" in out["selection_note"]
 
 
-def test_the_endpoint_reports_the_frame_set_it_used(tmp_path: Path) -> None:
-    p = _mixed_capture(tmp_path)
-    client = TestClient(app)
-    body = client.get("/api/frame-diff", params={
-        "path": str(p), "t0": 0.0, "t1": 200.0}).json()
-    assert body["mimo"] == [2, 1]
-    assert body["frames_dropped"] == 100
-    assert "full width" in body["selection_note"]
-
-
 # --------------------------------------------------------------------------- #
 #  The complex channel                                                        #
 # --------------------------------------------------------------------------- #
@@ -625,19 +574,6 @@ def test_the_complex_channel_reports_degrees_not_dB(tmp_path: Path) -> None:
     )
 
 
-def test_the_endpoint_serves_every_signal(tmp_path: Path) -> None:
-    p = _capture_with_a_visit(tmp_path, n=400)
-    client = TestClient(app)
-    for sig in framediff.SIGNALS:
-        res = client.get("/api/frame-diff", params={
-            "path": str(p), "t0": 0.0, "t1": 200.0, "signal": sig})
-        assert res.status_code == 200, res.text
-        assert res.json()["signal"] == sig
-    bad = client.get("/api/frame-diff", params={
-        "path": str(p), "t0": 0.0, "t1": 200.0, "signal": "nope"})
-    assert bad.status_code == 400
-
-
 # --------------------------------------------------------------------------- #
 #  The common-mode fold                                                       #
 # --------------------------------------------------------------------------- #
@@ -692,69 +628,3 @@ def test_on_a_complex_series_the_mean_is_taken_as_a_vector() -> None:
         float(together["magnitude"][0]), abs=1e-9
     )
 
-
-def test_the_common_fold_reaches_the_payload(tmp_path: Path) -> None:
-    p = _capture_with_a_visit(tmp_path, n=400)
-    client = TestClient(app)
-    body = client.get("/api/frame-diff", params={
-        "path": str(p), "t0": 0.0, "t1": 200.0, "signal": "ratio_complex"}).json()
-    assert len(body["common"]) == len(body["time_s"])
-    assert len(body["common_hi"]) == len(body["time_s"])
-    assert body["summary"]["common_median"] is not None
-
-
-# --------------------------------------------------------------------------- #
-#  The endpoint                                                                #
-# --------------------------------------------------------------------------- #
-
-
-def test_the_endpoint_serves_one_column_per_point(tmp_path: Path) -> None:
-    p = _capture_with_a_visit(tmp_path)
-    client = TestClient(app)
-    res = client.get("/api/frame-diff", params={
-        "path": str(p), "t0": 0.0, "t1": 200.0, "max_points": 300,
-    })
-    assert res.status_code == 200, res.text
-    body = res.json()
-    n = len(body["time_s"])
-    assert n == 300
-    for key in ("signed", "signed_lo", "signed_hi", "magnitude",
-                "magnitude_hi", "count"):
-        assert len(body[key]) == n, key
-    assert body["decimated"] is True
-    assert "threshold_db" not in body
-    assert body["frames_used"] == 4000
-    assert body["n_subcarriers"] > 0
-
-
-def test_the_endpoint_writes_null_and_never_a_bare_nan(tmp_path: Path) -> None:
-    """A single NaN written as ``NaN`` is not JSON and takes the tab down."""
-    p = _capture_with_a_visit(tmp_path)
-    client = TestClient(app)
-    res = client.get("/api/frame-diff", params={"path": str(p), "t0": 0.0, "t1": 200.0})
-    assert res.status_code == 200
-    assert "NaN" not in res.text
-    json.loads(res.text)
-
-
-def test_the_endpoint_refuses_a_range_with_no_step(tmp_path: Path) -> None:
-    p = _capture_with_a_visit(tmp_path, n=40)
-    client = TestClient(app)
-    res = client.get("/api/frame-diff", params={"path": str(p), "t0": 0.0, "t1": 0.02})
-    assert res.status_code == 400
-    assert "fewer than 2 frames" in res.json()["detail"]
-
-
-def test_the_endpoint_serves_a_sub_range_for_a_zoom(tmp_path: Path) -> None:
-    """The panel zooms by refetching, so a narrower range must come back with
-    the same column budget over fewer steps -- finer, not stretched."""
-    p = _capture_with_a_visit(tmp_path)
-    client = TestClient(app)
-    whole = client.get("/api/frame-diff", params={
-        "path": str(p), "t0": 0.0, "t1": 200.0, "max_points": 300}).json()
-    zoomed = client.get("/api/frame-diff", params={
-        "path": str(p), "t0": 100.0, "t1": 110.0, "max_points": 300}).json()
-    assert zoomed["summary"]["steps"] < whole["summary"]["steps"] / 10
-    assert zoomed["bin_seconds"] < whole["bin_seconds"] / 10
-    assert zoomed["time_s"][0] >= 100.0
-    assert zoomed["time_s"][-1] <= 110.0

@@ -18,6 +18,7 @@ from backend import tfm_model, tfm_phys as TP, tfm_series as TS
 ROOT = Path(__file__).resolve().parents[1]
 META = json.loads((ROOT / "backend" / "tfm_phys.json").read_text())
 DECK_ROWS = ROOT / "experiments" / "final_window_swa_20261130" / "lg" / "results" / "final60" / "loeo_rows.csv"
+DECK30 = ROOT / "experiments" / "final_window_swa_20261130" / "models" / "tfm_deck30.npz"
 
 
 @pytest.fixture
@@ -93,6 +94,21 @@ def test_the_rate_floor_is_the_trainings() -> None:
     assert TP.MIN_RATE_HZ == 30.0
     assert TP.rate_ok(41.9) and TP.rate_ok(30.0)
     assert not TP.rate_ok(18.4) and not TP.rate_ok(float("nan")) and not TP.rate_ok(None)
+
+
+def test_the_30s_model_is_the_same_recipe_on_31_tokens() -> None:
+    """The deck's 30 s model (export_final30_model.py): the 1-min model's folds, verdict and seed on a 30-s window; its
+    re-run reproduced every stored P of the deck exactly, and numpy runs its nets."""
+    meta, z = json.loads(DECK30.with_suffix(".json").read_text()), np.load(DECK30)
+    assert meta["model"] == TP.DECK["model"] and meta["seed"] == TP.DECK["seed"] and meta["verdict"] == TP.DECK["verdict"]
+    assert meta["training"]["window_tokens"] == 31 and meta["training"]["swa_epochs"] == [13, 25]
+    assert set(meta["folds"]) == set(TP.DECK["folds"]) and meta["folds"]["scnC"]["trained_on"] == ["env1", "env2"]
+    assert max(meta["checks"]["max_abs_dP_rerun_vs_deck_rows"].values()) == 0.0
+    for f, d in meta["folds"].items():
+        P = {k: z[f"seq13pw_{f}_{k}"] for k in TP._PARAMS}
+        assert f not in d["trained_on"] and P["pos"].shape == (31, 16)
+        assert z[f"seq13pw_{f}_mu"].shape == z[f"seq13pw_{f}_sd"].shape == (len(meta["channels"]),)
+        assert np.isfinite(tfm_model.forward(P, np.zeros((P["inp_w"].shape[1], 31))))
 
 
 def test_final_model_reproduces_the_decks_p() -> None:

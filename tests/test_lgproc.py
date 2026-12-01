@@ -69,18 +69,6 @@ def test_the_two_parsers_disagree_about_the_ratio_axis() -> None:
     assert c["conj_tx"] > c["conj_rx"] # ours works better
 
 
-def test_the_endpoint_reports_the_capture() -> None:
-    r = client.get(
-        "/api/lgparse", params={"path": str(_capture()), "max_frames": 512}
-    )
-    assert r.status_code == 200
-    body = r.json()
-    assert body["nrx"] == 2 and body["ntx"] == 2
-    assert body["peer"] and body["peer"].count(":") == 5
-    assert len(body["occupancy"]) == body["nsub"]
-    assert body["rssiMean"] < 0        # dBm, so the signed read matters here too
-
-
 def test_their_planes_render_as_tiles() -> None:
     """The point of the tab is a heatmap, so the planes must go through tiles.
 

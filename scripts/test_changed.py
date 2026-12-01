@@ -110,7 +110,7 @@ def mentions(name: str) -> tuple[set[str], set[str]]:
 
 def conftest_fixtures() -> dict[str, set[str]]:
     """Each tests/conftest.py fixture -> the test files it imports helpers from, followed through the
-    fixtures it requests (bank_units requests bank_capture, which builds on test_hybrid2)."""
+    fixtures it requests (a fixture that requests another, which builds on a test file's helper)."""
     fns = {n.name: n for n in ast.walk(ast.parse((TESTS / "conftest.py").read_text()))
            if isinstance(n, ast.FunctionDef) and any("fixture" in ast.unparse(d) for d in n.decorator_list)}
     own = {name: {m.module.split(".")[1] for m in ast.walk(fn)
@@ -175,7 +175,7 @@ def select(files: list[str]) -> tuple[set[str] | None, list[str] | None, dict[st
             selected.add(t)
             why.setdefault(t, []).extend(sorted(reach))
     # a test file whose helpers changed: the files that import them run too, directly or through a
-    # conftest fixture built on them, and so on down the chain (test_mtk -> test_hybrid2 -> bank_units)
+    # conftest fixture built on them, and so on down the chain (a helper in one test file, imported by another)
     fixtures = conftest_fixtures()
     sources = {t: (TESTS / f"{t}.py").read_text() for t in tests}
     changed_helpers = set(direct_tests)

@@ -5,13 +5,10 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
 from backend import lgdetect
-from backend.app import app
 
 CAPTURES = Path(__file__).resolve().parent.parent / "captures"
-client = TestClient(app)
 
 
 def _capture() -> Path:
@@ -54,15 +51,3 @@ def test_a_second_run_is_served_from_cache() -> None:
     lgdetect.run(path)
     assert lgdetect.run(path)["cached"] is True
 
-
-def test_the_endpoint_scores_it_against_the_camera() -> None:
-    r = client.get("/api/lgdetect", params={"path": str(_capture())})
-    assert r.status_code == 200
-    body = r.json()
-    truth = body["truth"]
-    assert truth is not None, "this capture carries labels, so it must be scored"
-    n = truth["tp"] + truth["fp"] + truth["fn"] + truth["tn"]
-    assert n == len(truth["timeS"])
-    # baseRate is what always saying "present" would score; reporting it is the
-    # difference between a number and a claim.
-    assert 0.0 < truth["baseRate"] < 1.0

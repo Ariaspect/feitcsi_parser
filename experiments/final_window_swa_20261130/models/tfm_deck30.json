@@ -1,0 +1,120 @@
+{
+ "model": "seq13pw",
+ "seed": 0,
+ "window_s": 30,
+ "training": {
+  "window_tokens": 31,
+  "crop": null,
+  "epochs": 25,
+  "swa_epochs": [
+   13,
+   25
+  ],
+  "seed_rule": "seed 0, fixed before training",
+  "min_rate_hz": 30.0,
+  "script": "experiments/final_window_swa_20261130/lg/scripts/cy_final30.py"
+ },
+ "verdict": {
+  "rule": "window",
+  "threshold": 0.5,
+  "min_rate_hz": 30.0
+ },
+ "channels": [
+  "s025",
+  "s2",
+  "lgrow",
+  "g15_res",
+  "sT",
+  "u_g15v",
+  "pk_w",
+  "bs_w",
+  "rpm",
+  "bs_f",
+  "plf_res",
+  "plf_g",
+  "swing_ab"
+ ],
+ "calibrated_channels": [
+  "s025",
+  "s2",
+  "g15_res",
+  "sT",
+  "u_g15v",
+  "pk_w",
+  "bs_w"
+ ],
+ "folds": {
+  "env1": {
+   "kind": "loeo, label-free low-P5 reference",
+   "trained_on": [
+    "env2",
+    "env3",
+    "env3-1"
+   ],
+   "n_train": 1870
+  },
+  "env2": {
+   "kind": "loeo, label-free low-P5 reference",
+   "trained_on": [
+    "env1",
+    "env3",
+    "env3-1"
+   ],
+   "n_train": 1450
+  },
+  "env3": {
+   "kind": "loeo, label-free low-P5 reference",
+   "trained_on": [
+    "env1",
+    "env2",
+    "env3-1"
+   ],
+   "n_train": 2000
+  },
+  "env3-1": {
+   "kind": "loeo, label-free low-P5 reference",
+   "trained_on": [
+    "env1",
+    "env2",
+    "env3"
+   ],
+   "n_train": 2330
+  },
+  "scnC": {
+   "kind": "env1 + env2 (scenarios, demo), install reference",
+   "trained_on": [
+    "env1",
+    "env2"
+   ],
+   "n_train": 1780
+  }
+ },
+ "checks": {
+  "max_abs_dP_rerun_vs_deck_rows": {
+   "lowp5_rows30": 0.0,
+   "scn30_A": 0.0,
+   "scn30_B": 0.0,
+   "scn30_C": 0.0,
+   "scn30_D": 0.0,
+   "scn30_DEMO": 0.0
+  },
+  "max_abs_logit_numpy_vs_torch": {
+   "env1": 2.425810178507959e-06,
+   "env2": 2.3613708894365537e-06,
+   "env3": 1.2479273250320944e-06,
+   "env3-1": 2.8357726948868844e-06,
+   "scnC": 1.2497281067780364e-06
+  }
+ },
+ "created": "2026-12-01",
+ "sources": {
+  "final30/lowp5_rows30.csv": "16c07a6429bc85cfea41e8c16a07c44e30113025037f03de826f37c28fe70d99",
+  "final30/scn30_A.csv": "abf1d6880a17772c7efe1b9ff6345a7fc80cbc46ea73f011dc711a0b843442be",
+  "final30/scn30_B.csv": "4f81f8effdb733f8e2cda737f7541f763d405c30c6acda418ea34877f83886b9",
+  "final30/scn30_C.csv": "8a537b9894b37b8efe7039bc499b582277f2489f97fa85b5a099a102864bc543",
+  "final30/scn30_D.csv": "3e40f60dbeacce6ea05a077b7f936bc7808ebe3f24f746c538098d4af954956c",
+  "final30/scn30_DEMO.csv": "b0bc105149ae7bd6313c348da1a22de422f97643f14132c49cfbeefd2e84f68a",
+  "final30/seeds_crop20.csv": "57b2b7bbebe6d66a279d2f018382073ce20e0b138ae4552a514b6a9102e43197",
+  "final30/seeds_swa_full.csv": "f09c71c6f9f61ecb9f3ddc61b090456a2f4675ea6cf241cfdccedb329a855427"
+ }
+}

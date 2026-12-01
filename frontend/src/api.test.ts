@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { defaultCapture, fetchClassifier, fetchDoppler, fetchFrameDiff, fetchMeta, fetchTile, parseMlHeads, truncateCaptureName } from "./api";
+import { defaultCapture, fetchDoppler, fetchMeta, fetchTile, truncateCaptureName } from "./api";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -335,79 +335,6 @@ describe("fetchDoppler", () => {
   });
 });
 
-describe("fetchFrameDiff", () => {
-  const body = {
-    time_s: [1, 2],
-    signed: [0.01, null],
-    signed_lo: [-0.2, null],
-    signed_hi: [0.3, null],
-    magnitude: [0.05, null],
-    magnitude_hi: [0.31, null],
-    count: [12, 12],
-    bin_seconds: 0.6,
-    decimated: true,
-    frames_used: 11100,
-    frames_dropped: 314,
-    frames_dropped_narrow: 0,
-    source_mac: "08:bf:b8:95:80:04",
-    mimo: [2, 1],
-    selection_note: "08:bf:b8:95:80:04, 2x1, full width",
-    n_subcarriers: 242,
-    capture_t_min: 0,
-    capture_t_max: 600,
-    summary: {
-      steps: 11099, steps_measured: 11090, live_median: 245,
-      n_bridged: 9, n_gain_crossed: 2628,
-      gain_gated: false, gap_limit: 0.12,
-      median: 0.04, p99: 0.4, max: 0.7,
-      native_unit: "dB", median_native: 0.7, max_native: 15.1,
-    },
-  };
-
-  function stub() {
-    const fetchMock = vi.fn().mockResolvedValue(mockResponse({ json: body }));
-    vi.stubGlobal("fetch", fetchMock);
-    return fetchMock;
-  }
-
-  it("maps the snake_case payload onto the camelCase series", async () => {
-    stub();
-    const out = await fetchFrameDiff("c.dat", 0, 600);
-    expect(out.signedHi).toEqual([0.3, null]);
-    expect(out.magnitudeHi).toEqual([0.31, null]);
-    expect(out.summary.nBridged).toBe(9);
-    expect(out.summary.nGainCrossed).toBe(2628);
-    expect(out.summary.liveMedian).toBe(245);
-    expect(out.mimo).toEqual([2, 1]);
-    expect(out.framesDropped).toBe(314);
-    expect(out.selectionNote).toContain("full width");
-    expect(out.summary.maxNative).toBe(15.1);
-    expect(out.summary.nativeUnit).toBe("dB");
-  });
-
-  it("sends the column budget and the gate only when asked", async () => {
-    const fetchMock = stub();
-    await fetchFrameDiff("c.dat", 0, 600, { maxPoints: 880 });
-    expect(fetchMock.mock.calls[0][0]).toContain("max_points=880");
-    expect(fetchMock.mock.calls[0][0]).not.toContain("gate_gain");
-
-    const gated = stub();
-    await fetchFrameDiff("c.dat", 0, 600, { gateGain: true });
-    expect(gated.mock.calls[0][0]).toContain("gate_gain=true");
-  });
-
-  it("surfaces the server's own reason for a refusal", async () => {
-    // A range with one frame has no step to take, and the endpoint says so.
-    // Swallowing that for a bare status code would leave the panel blank.
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(mockResponse({
-      ok: false, status: 400, json: { detail: "fewer than 2 frames in range" },
-    })));
-    await expect(fetchFrameDiff("c.dat", 0, 0.01)).rejects.toThrow(
-      "fewer than 2 frames in range",
-    );
-  });
-});
-
 describe("truncateCaptureName", () => {
   it("leaves a name that fits alone", () => {
     expect(truncateCaptureName("capture.dat", 30)).toBe("capture.dat");
@@ -441,84 +368,6 @@ describe("truncateCaptureName", () => {
     const out = truncateCaptureName("2026-08/a_very_long_capture_name.dat", 14);
     expect(out).toHaveLength(14);
     expect(out.endsWith(".dat")).toBe(true);
-  });
-});
-
-describe("fetchClassifier", () => {
-  const body = {
-    acf: { time_s: [1, 3], amp: [0.01, null], phase: [0.02, 0.5], window_frames: 84, window_seconds: 2.0, null_mean: -1 / 84 },
-    step: { time_s: [0.5, 1.5], level: [0.012, null], lag_seconds: 2, lag_frames: 84 },
-    units: [
-      { t0: 0, t1: 60, n_windows: 29, n_seconds: 60, n_frames: 2500, step_p90: 0.02, step_p50: 0.011,
-        acf_amp_median: -0.01, acf_amp_p90: 0.03, acf_phase_median: 0.0, acf_phase_p90: 0.05,
-        gain_crossings: 12, rssi_median: -47, camera_occupancy: 0.0, camera_frames: 60 },
-      { t0: 60, t1: 120, n_windows: 29, n_seconds: 60, n_frames: 2500, step_p90: 0.09, step_p50: 0.04,
-        acf_amp_median: 0.2, acf_amp_p90: 0.45, acf_phase_median: 0.25, acf_phase_p90: 0.5,
-        gain_crossings: 40, rssi_median: -48, camera_occupancy: 1.0, camera_frames: 60 },
-    ],
-    unit_seconds: 60,
-    fs_hz: 42.0,
-    n_subcarriers: 244,
-    frames_used: 5000,
-    frames_dropped: 3,
-    selection_note: "08:bf:b8:95:80:04, 2x1, full width",
-    source_mac: "08:bf:b8:95:80:04",
-    mimo: [2, 1],
-    features: [
-      { key: "step_p90", label: "step P90", test: "range rule", status: "in rule", reference: 0.035, axis: [0, 0.3], decimals: 4, description: "" },
-      { key: "acf_amp_p90", label: "ψ̂ amp · P90w", test: 1, status: "candidate", reference: 0.2, axis: [-0.2, 1], decimals: 3, description: "" },
-      { key: "rssi_median", label: "RSSI", test: "context", status: "context", reference: null, axis: null, decimals: 0, description: "",
-        role: "context", separates: "signal strength", not_separates: "link states" },
-    ],
-    decision: [
-      { step: "floor", test: "7", key: "lag1_p20", text: "smallest jitter of the last 6 h", evidence: "matches the oracle" },
-      { step: "present", test: "2, 3", key: "rule_b", text: "step over the floor OR a breathing run", evidence: "0.922" },
-    ],
-    steps: [{ step: "1", feature: "psi-hat", separates: "slow motion from noise", not_separates: "a sitter under the jitter" }],
-    truth: { time_s: [0, 1], present: [false, true] },
-    truth_excluded: null,
-  };
-
-  function stub() {
-    const fetchMock = vi.fn().mockResolvedValue(mockResponse({ json: body }));
-    vi.stubGlobal("fetch", fetchMock);
-    return fetchMock;
-  }
-
-  it("keys each unit's values by the bank the server sent", async () => {
-    stub();
-    const out = await fetchClassifier("c.dat", 0, 120);
-    expect(out.features.map((f) => f.key)).toEqual(["step_p90", "acf_amp_p90", "rssi_median"]);
-    expect(out.features[1].test).toBe("1");
-    expect(out.units).toHaveLength(2);
-    expect(out.units[1].values).toEqual({ step_p90: 0.09, acf_amp_p90: 0.45, rssi_median: -48 });
-    expect(out.units[0].cameraOccupancy).toBe(0);
-    expect(out.acf.nullMean).toBeCloseTo(-1 / 84);
-    expect(out.step.lagSeconds).toBe(2);
-    expect(out.truth?.present).toEqual([false, true]);
-    expect(out.features[2].role).toBe("context");
-    expect(out.features[2].notSeparates).toBe("link states");
-    expect(out.features[0].role).toBe("");
-    expect(out.decision.map((d) => d.step)).toEqual(["floor", "present"]);
-    expect(out.decision[1].key).toBe("rule_b");
-    expect(out.steps[0].notSeparates).toBe("a sitter under the jitter");
-  });
-
-  it("sends the unit length, the window and the lag", async () => {
-    const fetchMock = stub();
-    await fetchClassifier("c.dat", 0, 120, { unitS: 30, acfFrames: 42, lagS: 0.5 });
-    const url = fetchMock.mock.calls[0][0] as string;
-    expect(url).toContain("unit_s=30");
-    expect(url).toContain("acf_frames=42");
-    expect(url).toContain("lag_s=0.5");
-    expect(url).not.toContain("interpolate=false");
-  });
-
-  it("surfaces the server's own reason for a refusal", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(mockResponse({
-      ok: false, status: 400, json: { detail: "fewer than 2 frames in range" },
-    })));
-    await expect(fetchClassifier("c.dat", 0, 0.01)).rejects.toThrow("fewer than 2 frames in range");
   });
 });
 
@@ -571,27 +420,5 @@ describe("defaultCapture", () => {
   it("falls back to the newest when every capture is long", () => {
     const list = [f("x.bin", 1700), f("y.bin", 1600)];
     expect(defaultCapture(list).filename).toBe("x.bin");
-  });
-});
-
-describe("parseMlHeads", () => {
-  it("keeps the environments apart from the pooled line and turns nulls into NaN", () => {
-    const env = { n: 2, correct: 1, accuracy: 50, precision: null, recall: null, f1: null, person_only: 100, by_condition: { a: [1, 2] } };
-    const t = { env1: env, pooled: { n: 2, correct: 1, accuracy: 50 }, mean_of_envs: 50 };
-    const head = { p: 0.7, label: 1, logit: 0.85, z: [0.1, null], effect: [0.2, null] };
-    const m = parseMlHeads({
-      file: "x.bin", window: 0, windows: [[0, 61]], window_s: [0, 60], features: ["a", "b"], value: [1, null],
-      imputed: [false, true], labels: {}, heads: { human: { lr: head, mlp: head }, anomaly: { lr: head, mlp: head } },
-      threshold: 0.5, truth: { human: "person", gt_source: "x", condition: "rot fan", anomaly: 1 },
-      trained_on: { env1: { n: 2, human: 1, anomaly: 1 } }, fitted: "2026-10-29",
-      loeo: { human: { lr: t }, anomaly: { lr: t } },
-    });
-    expect(Object.keys(m.loeo.human.lr.envs)).toEqual(["env1"]);
-    expect(m.loeo.human.lr.pooled.accuracy).toBe(50);
-    expect(m.loeo.anomaly.lr.envs.env1.personOnly).toBe(100);
-    expect(Number.isNaN(m.value[1])).toBe(true);
-    expect(Number.isNaN(m.heads.human.mlp.effect[1])).toBe(true);
-    expect(m.truth.anomaly).toBe(1);
-    expect(m.windowS).toEqual([0, 60]);
   });
 });
