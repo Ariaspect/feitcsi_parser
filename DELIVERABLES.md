@@ -39,7 +39,7 @@ PoC, E2E, 데이터셋 분량(p18, p37~39) 수치의 출처는 `experiments/fina
 | Realtime 탭 | `backend/realtime.py` + `backend/realtime_presence.py`: 보드 스트림을 받아 최종 모델(작은 방 + 큰 방으로 학습한 폴드 `scnC`)로 5초마다 판정 |
 | 데모 영상 (p21)과 생성 스크립트 | `experiments/final_window_swa_20261130/laptop/demo/` |
 | 원시 캡처에서 덱 수치 검증 | `scripts/verify_deck_model.py` (903분 최대 차이 1.8e-7, 판정 차이 없음) |
-| 보드 판정 시간 (60초 1.88 s, 30초 0.63 s) | `scripts/bench_deck_board.py`, `experiments/final_window_swa_20261130/verify/board_final.json`; 부하 시험은 `experiments/final_deck_20261130/laptop/board_*` |
+| 보드 판정 시간 (60초 1.88 s, 30초 0.63 s) | `scripts/bench_deck_board.py`, `experiments/final_window_swa_20261130/verify/board_final_run1.json`, `board_final_run2.json` (최종 모델로 두 번 측정, 보드 P와 노트북 P 최대 차이 1.6e-8: `board_vs_laptop_p.txt`); 부하 시험은 `experiments/final_deck_20261130/laptop/board_*` |
 
 ## 4. CSI 수집과 전처리
 
