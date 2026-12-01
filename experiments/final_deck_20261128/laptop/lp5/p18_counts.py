@@ -2,11 +2,13 @@
 dataset-size table (peer train_rows.csv: env1 340, env2 552, env3 275, env3-1 110; cond from gt_tables.csv for env1/2, from
 loeo_testsets.csv + ml_heads_train.csv for env3/3-1) + the scenario minutes of the deck's A-D segment tables, labelled as the
 pooled condition table (occupancy and fan only: 일상 재실 / 회전 선풍기 / 실링팬)."""
+import os
 import pandas as pd
-P = "/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/6f17e5fa-6cdc-40d3-a6b5-96367c0714c5/scratchpad/poc"
+HERE = os.path.dirname(os.path.abspath(__file__)); PKG = os.path.dirname(os.path.dirname(HERE)); REPO = os.path.dirname(os.path.dirname(PKG))
+P = f"{PKG}/laptop/poc"                       # 2026-12-01: inputs from this repo (were the session scratchpads)
 d = pd.read_csv(f"{P}/train_rows.csv", dtype={"stem": str})
-G = pd.read_csv("gt_tables.csv", dtype={"stem": str}); T = pd.read_csv(f"{P}/loeo_testsets.csv", dtype={"stem": str})
-H = pd.read_csv("ml_heads_keys.csv", dtype={"key": str})
+G = pd.read_csv(f"{REPO}/data/gt_tables.csv", dtype={"stem": str}); T = pd.read_csv(f"{PKG}/lg/results/loeo_testsets.csv", dtype={"stem": str})
+H = pd.read_csv(f"{HERE}/ml_heads_keys.csv", dtype={"key": str})
 c = dict(zip(H.key, H.cond)); c.update(dict(zip(T.stem, T.cond))); c.update(dict(zip(G.stem, G.cond)))
 d["cond"] = d.stem.map(c); assert d.cond.notna().all(), d[d.cond.isna()]
 N = {"empty": "빈방", "Empty": "빈방", "large move": "큰 움직임", "standing/walking": "큰 움직임", "Big mov": "큰 움직임",
@@ -30,4 +32,4 @@ K1 = ["빈방", "큰 움직임", "작은 움직임", "정적 재실", "일상 �
 K2 = ["로봇 빈방", "로봇 사람", "고정 빈방", "고정 정적", "고정 작은", "회전 빈방", "회전 정적", "회전 작은", "회전 일상", "실링팬 빈방", "실링팬 일상"]
 A = A.reindex(K1 + K2).fillna(0).astype(int)
 print(A.to_string()); print("KPI1", A.loc[K1].sum().to_dict()); print("KPI2", A.loc[K2].sum().to_dict()); print("all", A.sum().to_dict())
-A.to_csv("p18_counts.csv")
+A.to_csv(f"{HERE}/p18_counts.csv")

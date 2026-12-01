@@ -29,6 +29,14 @@ TZ=Asia/Seoul .venv/bin/python experiments/final_window_swa_20261130/laptop/deck
 ```
 
 PoC, E2E, 데이터셋 분량(p18, p37~39) 수치의 출처는 `experiments/final_deck_20261128/README.md`의 "Slide → source" 표에 있습니다.
+그중 다음 스크립트는 이 브랜치 파일만 읽어 덱 수치를 그대로 다시 출력합니다.
+
+```
+.venv/bin/python experiments/final_deck_20261128/laptop/prov/poc13.py              # p20 PoC 환경별, p49 문턱값 37 / 26 / 37 dB
+.venv/bin/python experiments/final_deck_20261128/laptop/prov/poc_demo_segments.py  # p36 데모 PoC 45.7 % (21 dB)
+.venv/bin/python experiments/final_deck_20261128/laptop/rtp/score5s.py             # p47~48 E2E Day 1, Day 2 (E2E xt 행)
+.venv/bin/python experiments/final_deck_20261128/laptop/prov/p18_wrap.py           # p18 데이터셋 분량
+```
 
 ## 3. 실시간 판정과 데모
 
@@ -51,12 +59,32 @@ PoC, E2E, 데이터셋 분량(p18, p37~39) 수치의 출처는 `experiments/fina
 | 빈방 보정 (log 후 (값 − 빈방 중앙값) ÷ exp(½ log 빈방 MAD + ½ log 학습 방 MAD)) | `backend/tfm_phys.py` `calibrate`; 스트리밍 `backend/stream_phys.py` (`Reference`, `calibrate`) |
 | 라벨 | `scripts/build_ground_truth.py`, `scripts/gt_tables.py`, `backend/truth.py` |
 
-## 5. 학습 재현 조건
+## 5. 학습 재현
 
-학습 스크립트(`experiments/*/lg/scripts`)는 lg 서버의 `/home/lg_csi/ml_lab`에서 실행한 그대로 복사한 것이라 경로가 그 서버
-기준입니다. 원시 캡처에서 특징 캐시를 만드는 추출 스크립트(`cy_v2_extract.py`, `laptop/extract/`)부터 다시 돌려야 하고, 일부
-모듈은 이전 패키지에 있습니다(`experiments/final_deck_20261128/lg/scripts`, `lg/tmp`, `experiments/final_deck_20261130/lg/scripts`).
-가중치와 판정 코드는 numpy만으로 동작하므로 판정에는 이 조건이 필요 없습니다.
+최종 60초, 30초 모델은 `experiments/final_window_swa_20261130/lg/reproduce/`로 다시 학습합니다.
+
+```
+bash experiments/final_window_swa_20261130/lg/reproduce/setup.sh WORK [FEAT] [CAP] [LABDATA]
+bash experiments/final_window_swa_20261130/lg/reproduce/run.sh WORK PYTHON
+```
+
+- 학습 스크립트(`experiments/*/lg/scripts`, 일부 모듈은 이전 패키지 `final_deck_20261128`, `final_deck_20261130`에 있음)는
+  lg 서버의 `/home/lg_csi/ml_lab`에서 실행한 그대로라 경로가 그 서버 기준입니다. `setup.sh`가 스크립트를 작업 폴더 `WORK`에
+  복사하면서 경로만 바꾸고, 결과도 `WORK`에만 씁니다.
+- git에 있는 입력: 라벨(`data/`), 작은 입력 파일 10개(`experiments/final_window_swa_20261130/lg/inputs/`, 11 MB).
+- git에 없는 입력 (기본값은 lg 서버의 위치):
+  - `FEAT`: 특징 캐시 `v2/feat/*.npz` 7개(129 MB). 원시 캡처에서 `lg/scripts/cy_v2_extract.py`와
+    `laptop/extract/v2_extract_d.py`로 만듭니다.
+  - `CAP`: 원시 캡처(데이터셋).
+  - `LABDATA`: 30초 모델만 쓰는 큰 파일 6개(1.1 GB). 30초 특징 캐시 2개와, 데모와 Day 2 조각을 잘라 내는 11-23 스트림 4개입니다.
+- `PYTHON`: numpy, pandas, scikit-learn, torch가 있는 Python (lg: `/home/lg_csi/feitcsi_parser-ml/.venv/bin/python`).
+  torch는 학습에만 쓰여 `pyproject.toml`에는 없습니다.
+- `run.sh` 마지막에 `compare.py`가 새 결과를 이 브랜치와 비교합니다. 2026-12-01 lg에서 이 브랜치를 새 폴더에 복사해 실행한 결과:
+  60초 모델의 행 4,571개(환경 903분, 시나리오 A~D 창)와 30초 모델의 행 5,323개 모두 P 차이 0, 판정 차이 0이었고,
+  가중치 `backend/tfm_deck.npz`, `models/tfm_deck30.npz`도 비트 단위로 같았습니다. 위 입력 말고는 읽은 파일이 없었습니다.
+  시간은 60초 모델 약 1분, 30초 모델 약 5분입니다.
+- E2E 모델 학습(`experiments/e2e`)과 특징 캐시 생성은 이 확인에 포함하지 않았습니다.
+- 판정에는 이 조건이 필요 없습니다. 가중치와 판정 코드는 numpy만으로 동작합니다.
 
 ## 6. main에서 뺀 것
 
@@ -67,7 +95,7 @@ PoC, E2E, 데이터셋 분량(p18, p37~39) 수치의 출처는 `experiments/fina
 | 웹 탭 | FarSense, Hybrid, Hybrid 2, Classifier, ML (사람·이상 모델, Calib41), Transformer (11-09 모델), 프레임 차이 패널 |
 | API | `/api/farsense`, `/api/hybrid`, `/api/hybrid2`, `/api/classifier` (`/features`, `/item`), `/api/af8`, `/api/ml/heads`, `/api/ml/calib41`, `/api/tfm`, `/api/motion-signal`, `/api/frame-diff`, 그리고 화면에서 부르지 않던 `/api/phase1`, `/api/presence`, `/api/lgdetect`, `/api/lgparse` (모듈 `presence.py`, `framediff.py`, `lgdetect.py`, `lgproc.py`는 남김) |
 | backend 모듈 | `breathing`, `calib41`, `classifier`, `feature_marks`, `hybrid`, `hybrid2`, `hybrid2_calc`, `liu_features`, `ml_columns`, `ml_heads`, `motion`, `motionsig` |
-| scripts | `add_bs_columns.py`, `eval_pipeline.py`, `fit_ml_heads.py`, `fit_motionsig.py`, `fit_tfm_calib41.py`, `fit_tfm_phys.py`, `verify_tfm_phys.py`, `verify_tfm_phys_fast.py`, `run_experiment.sh`, `stage2~5_*.py`, `build_board_bundle.sh` (10월 af8·h2 보드 번들) |
+| scripts | `add_bs_columns.py`, `eval_pipeline.py`, `fit_motionsig.py`, `fit_tfm_calib41.py`, `fit_tfm_phys.py`, `verify_tfm_phys.py`, `verify_tfm_phys_fast.py`, `run_experiment.sh`, `stage2~5_*.py`, `build_board_bundle.sh` (10월 af8·h2 보드 번들) |
 | tests | 위 모듈의 테스트와 지운 API의 테스트 케이스 |
 | docs | `hybrid.md`, `hybrid2.md`, `motion_signal.md`, `handoff-motionsig.md`, `one_minute_classifier.md`, `board_calculator.md`, `experiment_log.csv`, `superpowers/`, `figures/` |
 
@@ -78,6 +106,7 @@ PoC, E2E, 데이터셋 분량(p18, p37~39) 수치의 출처는 `experiments/fina
 | 파일 | 남긴 이유 |
 |---|---|
 | `backend/tfm_plf.npz`, `tfm_plf.json` | `backend/tfm_model.py`가 import할 때 읽음 (11-09 모델 가중치, 판정에는 쓰지 않음) |
+| `scripts/fit_ml_heads.py`, `backend/ml_heads.json` | 최종 모델의 학습 경로가 import하는 공용 모듈 `cy_proto.py`, `cy_curve_eval.py`가 import할 때 읽음 (11-03 ML 탭 모델과 그 입력 열 목록; 최종 모델의 입력은 아님). 12-01에 다시 넣음 |
 | `backend/tfm_phys.npz`, `tfm_phys.json` | `backend/tfm_phys.py`가 import할 때 읽음 (11-12 5-seed 모델; 채널 목록과 Physics 탭의 비교 모델 seq15pwu, seq17) |
 | `backend/af8.py`, `farsense.py` 등 | 특징 계산 함수와 이전 모델 코드가 한 파일에 있음 |
 | `experiments/final_deck_20261128/`, `final_deck_20261130/` | 이전 판정 방식의 패키지지만 PoC, E2E, 데이터셋 분량, 보드 부하 시험 수치와 학습 스크립트 일부의 출처 |

@@ -42,7 +42,8 @@ min of four crops 77.4 ± 1.8 % (`lg/results/final30/seeds_*.csv`).
 
 Three rooms 92.1 % (KPI#1 96.9, KPI#2 88.3, spread 6.0 %p over 89.1–95.1), Day 1 94.4, Day 2 93.2, demo 100 (the first 5 windows, which still hold the person who left 40 s before the demo, not scored); 30 s model
 78.7; delays: 1 min entry 2–30 s, exit 57–75 s, 30 s entry 6–25 s, exit 5–50 s; board 1.88 s a judgment (30 s 0.63 s).
-Every number: `TZ=Asia/Seoul .venv/bin/python experiments/final_window_swa_20261130/laptop/deck/print_values.py`.
+Every number: `TZ=Asia/Seoul .venv/bin/python experiments/final_window_swa_20261130/laptop/deck/print_values.py`. The
+demo's PoC column (45.7 % at 21 dB, the same 5 points left out) is `experiments/final_deck_20261128/laptop/prov/poc_demo_segments.py`.
 
 ## Contents
 
@@ -57,6 +58,8 @@ Every number: `TZ=Asia/Seoul .venv/bin/python experiments/final_window_swa_20261
 | `lg/scripts/export_final_model.py` | writes `backend/tfm_deck.npz` / `.json`; recomputes every P with the backend's arithmetic first |
 | `lg/scripts/export_final30_model.py` | the 30 s model's nets (2026-12-01, for the deliverable): re-runs `cy_final30.py` (deterministic), records every net, checks the re-run against the stored rows (all P equal, max \|ΔP\| 0) and numpy against torch (max \|Δlogit\| 2.8e-6) |
 | `models/tfm_deck30.npz`, `tfm_deck30.json` | the 30 s model's weights in `backend/tfm_deck.npz`'s layout (folds env1, env2, env3, env3-1, scnC; 31 tokens, 3,185 parameters); `backend.tfm_model.forward` runs them |
+| `lg/reproduce/` | retrain both final models from this checkout (2026-12-01): `setup.sh WORK [FEAT] [CAP] [LABDATA]` copies the lg scripts of the three packages into WORK with only their paths changed, `run.sh WORK PYTHON` trains the 60 s and 30 s models and `compare.py` checks every P and both weight files against this branch; the inputs outside git are listed in `setup.sh` |
+| `lg/inputs/` | the small inputs the lg training reads (11 MB): `data/` = files of lg `ml_lab/data` (series and feature tables imported by the shared modules, `env2data13/rate_survey.csv` for the 30 Hz filter, `pick.csv`, the demo reference), `tmp/` = `cy_brsep.pkl`, `cy_curve.pkl` (were lg `/tmp`) |
 | `lg/results/final60/` | the deployed seed-0 rows: `loeo_rows.csv` (903 minutes), `scn_{A,B,C,D}.csv` (5-s windows), `model.json` |
 | `laptop/demo/` | the demo judgment video of the deck (p21; Ours = this model, PoC 21 dB) and the script that drew it (verbatim, scratchpad paths; inputs `lg/results/final60/scn_D.csv` p_base and `experiments/final_deck_20261128/laptop/rtp/poc_demo_t21_80.json`, `poc_off.json`) |
 | `laptop/deck/` | `print_values.py`; `gen_final.py` built the deck update (with `gen.py`, `gen30.py`, `values.py`, `deck.py` and reads of the deck, not included); `delays.py` + `delays_{60,30}.csv` |
@@ -65,5 +68,5 @@ Every number: `TZ=Asia/Seoul .venv/bin/python experiments/final_window_swa_20261
 | `MANIFEST.tsv` | every file with its size and sha256 |
 
 The lg scripts import modules of /home/lg_csi/ml_lab/scripts (cy_short_eval, cy_all12_loeo, cy_env2data13, cy_all12_30,
-cy_lowp5, cy_deck_cropmin30, cy_ablation_deck, ...; see `experiments/final_deck_20261130/` and the lg snapshot). cyphy
-session 2026-11-30.
+cy_lowp5, cy_deck_cropmin30, cy_ablation_deck, ...; in `experiments/final_deck_20261128/lg/` and `final_deck_20261130/lg/`);
+`lg/reproduce/setup.sh` puts them together. cyphy session 2026-11-30.

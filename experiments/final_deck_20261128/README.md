@@ -18,6 +18,10 @@ Files are verbatim copies from where they were run (lg `/home/lg_csi/ml_lab`, lg
 their absolute paths are the original ones. `MANIFEST.tsv` lists every file here with its origin, size and sha256 (all
 checked equal to the origin on 2026-11-29), and the external inputs too large or too raw to commit (caches, nets of the
 ablation, raw `.bin` captures are not listed one by one).
+On 2026-12-01 five laptop scorers were edited to read this repo's files instead of the scratchpads, so they run from a
+checkout: `laptop/prov/poc13.py` (also: the 80 MHz pass only, as its other inputs are not here), `poc_demo_segments.py`
+(also: the final deck's rule, points from 17:06:25, 45.7 %), `p18_wrap.py`, `laptop/lp5/p18_counts.py`, `laptop/rtp/score5s.py`;
+their MANIFEST rows give the edited size and sha256.
 
 ## Models in the deck
 

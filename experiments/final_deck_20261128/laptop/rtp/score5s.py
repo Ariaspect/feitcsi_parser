@@ -1,7 +1,8 @@
 """5-s scenario scores (any-part GT, KPI#2 = window overlaps a fan period, B from 18:40 after its 5 calibration minutes,
 D inside 14:21:00-15:45:29) for the 61 s 13F, the 30 s 13F and the e2e model. cyphy session 2026-11-25."""
 import time, os, numpy as np, pandas as pd
-S = "/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp"
+os.environ["TZ"] = "Asia/Seoul"; time.tzset()                  # 2026-12-01: Korean time and this folder's files (was the scratchpad)
+S = os.path.dirname(os.path.abspath(__file__))
 T = lambda h, m, s=0: h * 3600 + m * 60 + s
 CFG = {"A": dict(start=T(17, 28, 9), occ=[(T(17, 30), T(17, 40)), (T(17, 43), T(17, 50)), (T(17, 53), T(18, 0))], fan=[(T(17, 43), T(18, 6))], lo=None),
        "B": dict(start=T(18, 35), occ=[(T(18, 40), T(18, 46)), (T(18, 49), T(18, 51))], fan=[], lo=T(18, 40)),

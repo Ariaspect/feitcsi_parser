@@ -4,10 +4,10 @@ Every deck quantity from the verdict files (cropmin/*.csv, lg cy_deck_cropmin.py
 deck's verdict, must reproduce the final deck) or p_cmin (min over four 40-s crops). Scoring rules as rtp/seed_score.py
 and newcal/bylabel_newcal.py (any-part occupancy; segments = windows wholly inside; hard runs by window-end minute;
 demo by window end; pooled condition table = env rows + Day 1 / Day 2 windows at 1/12 minute each)."""
-import calendar, decimal, time
+import calendar, decimal, os, time
 import numpy as np, pandas as pd
 WIN = 61
-D = "/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/final"
+D = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "lg", "results", "final60")   # print_values.py sets it too
 H = lambda x: str(decimal.Decimal(repr(round(float(x), 6))).quantize(decimal.Decimal("0.1"), rounding=decimal.ROUND_HALF_UP))
 P = lambda v: "100%" if H(v) == "100.0" else H(v) + "%"
 Q = lambda v: "100" if H(v) == "100.0" else H(v)
