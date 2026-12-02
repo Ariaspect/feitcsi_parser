@@ -9,9 +9,9 @@
 
 /** Preferred MIMO geometry when a capture offers it.
  *
- * Every capture in this repo carries 2x1; the MTK files pair it with 1x1 and
- * the FeitCSI ones with 2x2. Landing on `all` mixes geometries into a single
- * plot, which is rarely what you want to look at first. */
+ * Every capture in this repo carries 2x1, paired with 1x1. Landing on `all`
+ * mixes geometries into a single plot, which is rarely what you want to look
+ * at first. */
 export const DEFAULT_MIMO = "2x1";
 
 /**

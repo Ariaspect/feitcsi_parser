@@ -88,7 +88,7 @@ bash experiments/final_window_swa_20261130/lg/reproduce/run.sh WORK PYTHON
     없으면 두 스크립트 모두 `SKIP30=1`을 붙여 60초 모델만 다시 학습합니다.
   - 상대 경로는 현재 폴더 기준으로 바꿉니다. 입력이 하나라도 없으면 `setup.sh`가 멈춥니다.
 - `PYTHON`: numpy, pandas, scikit-learn, torch가 있는 Python (lg: `/home/lg_csi/feitcsi_parser-ml/.venv/bin/python`).
-  torch는 학습에만 쓰여 `pyproject.toml`에는 없습니다. 아래 비트 단위 재현은 lg 환경(Python 3.12.13, numpy 2.5.2, pandas
+  scikit-learn과 torch는 학습에만 쓰여 `pyproject.toml`에는 없습니다. 아래 비트 단위 재현은 lg 환경(Python 3.12.13, numpy 2.5.2, pandas
   3.0.5, scikit-learn 1.9.0, torch 2.14.0+cu130 CPU 실행, scipy 1.18.0, Intel Core Ultra 9 285K)에서 확인했습니다. 다른
   버전, BLAS, CPU에서는 P가 조금 달라질 수 있고, 그러면 `compare.py`가 다른 항목을 출력합니다.
 - `run.sh` 마지막에 `compare.py`가 새 결과를 이 브랜치와 비교합니다. 2026-12-01 lg에서 이 브랜치를 새 폴더에 복사해 실행한 결과:
@@ -107,9 +107,9 @@ bash experiments/final_window_swa_20261130/lg/reproduce/run.sh WORK PYTHON
 
 | 구분 | 뺀 것 |
 |---|---|
-| 웹 탭·화면 | FarSense, Hybrid, Hybrid 2, Classifier, ML (사람·이상 모델, Calib41), Transformer (11-09 모델), 프레임 차이 패널; Physics 탭의 11-12 비교 모델 seq15pwu(15F), seq17과 그 전체 데이터 확인·보드 시간 표; Realtime 탭의 15F 판정과 움직임 경보 채널(self ratio, 문턱값, 경보); Channel 탭에서 부르지 않던 타일 지표(`phase_unwrapped`, `phase_detrended`, `csi_ratio_phase_unwrapped`, LG 파서의 `lg_*`)와 Doppler `amplitude` |
+| 웹 탭·화면 | FarSense, Hybrid, Hybrid 2, Classifier, ML (사람·이상 모델, Calib41), Transformer (11-09 모델), 프레임 차이 패널; Physics 탭의 11-12 비교 모델 seq15pwu(15F), seq17과 그 전체 데이터 확인·보드 시간 표; Realtime 탭의 15F 판정과 움직임 경보 채널(self ratio, 문턱값, 경보); Channel 탭에서 부르지 않던 타일 지표(`phase_unwrapped`, `phase_detrended`, `csi_ratio_phase_unwrapped`, LG 파서의 `lg_*`)와 Doppler `amplitude`; Channel 탭의 Swap Correction 버튼과 `csi_ratio_*_corrected` 지표; FeitCSI `.dat` 캡처 열기 |
 | API | `/api/farsense`, `/api/hybrid`, `/api/hybrid2`, `/api/classifier` (`/features`, `/item`), `/api/af8`, `/api/ml/heads`, `/api/ml/calib41`, `/api/tfm`, `/api/motion-signal`, `/api/frame-diff`, `/api/phase1`, `/api/presence`, `/api/lgdetect`, `/api/lgparse`, `/api/snapshot`, `/api/realtime/threshold` |
-| backend 모듈 | `breathing`, `calib41`, `classifier`, `feature_marks`, `hybrid`, `hybrid2`, `hybrid2_calc`, `liu_features`, `ml_columns`, `ml_heads`, `motion`, `motionsig`, `af8_explain`, `lgdetect`, `lgproc`, `stream`, `preprocess`, `vendor/csi_parse.py`, `vendor/csitool.py`; `parser.py`는 테스트 기준 구현이라 `tests/csikit_reference.py`로 옮김. 남은 모듈에서도 이전 모델·탭에만 쓰이던 함수를 뺌: AF8·11특징 분류기(`af8`, `af8_env1`), 17채널 입력(`tfm_series.series`), 옛 Presence 검출기(`presence`), FarSense 탭(`farsense.compute_farsense`), 프레임 차이(`framediff`), 스펙트럼 측대역 분석(`spectro`), 카메라 채점 보조(`truth`) 등 |
+| backend 모듈 | `breathing`, `calib41`, `classifier`, `feature_marks`, `hybrid`, `hybrid2`, `hybrid2_calc`, `liu_features`, `ml_columns`, `ml_heads`, `motion`, `motionsig`, `af8_explain`, `lgdetect`, `lgproc`, `stream`, `preprocess`, `vendor/csi_parse.py`, `vendor/csitool.py`, FeitCSI(Intel AX200) `.dat` 리더 `index.py`, `batch.py`, `parser.py`와 그 의존성 CSIKit, Intel 캡처의 rx 스트림 뒤바뀜을 고치던 스왑 보정 `ratio.py`(MediaTek 캡처에는 뒤바뀜이 없음). 남은 모듈에서도 이전 모델·탭에만 쓰이던 함수를 뺌: AF8·11특징 분류기(`af8`, `af8_env1`), 17채널 입력(`tfm_series.series`), 옛 Presence 검출기(`presence`), FarSense 탭(`farsense.compute_farsense`), 프레임 차이(`framediff`), 스펙트럼 측대역 분석(`spectro`), 카메라 채점 보조(`truth`) 등 |
 | 가중치·데이터 | `backend/tfm_plf.npz`, `tfm_plf.json` (11-09 모델), `backend/tfm_phys.npz` (11-12 5-seed 모델), `backend/tfm_phys_results.json`; `backend/tfm_phys.json`에서 seq15pwu, seq17 항목과 11-12 확인 행 |
 | scripts | `add_bs_columns.py`, `eval_pipeline.py`, `fit_ml_heads.py` (학습 입력 사본은 `lg/inputs/scripts/`), `fit_motionsig.py`, `fit_tfm_calib41.py`, `fit_tfm_phys.py`, `verify_tfm_phys.py`, `verify_tfm_phys_fast.py`, `run_experiment.sh`, `stage2~5_*.py`, `build_board_bundle.sh` (10월 af8·h2 보드 번들), `bench_tfm_phys_board.py`, `run_tfm_phys_board.sh`, `tfm_phys_results.py`, `ingest_notes.py` |
 | tests | 위 모듈·함수의 테스트와 지운 API의 테스트 |
@@ -124,5 +124,4 @@ bash experiments/final_window_swa_20261130/lg/reproduce/run.sh WORK PYTHON
 | `backend/tfm_series.py`의 `CH` | 30초 학습 경로의 `cy_short_extract.py`가 import할 때 읽는 이전 17채널 입력의 채널 이름 |
 | `backend/breath_components.py`의 `KEYS` | 학습 입력 생성 스크립트 `lg/inputs/scripts/fit_ml_heads.py`가 읽는 열 이름 |
 | `experiments/final_deck_20261128/`, `final_deck_20261130/` | 이전 판정 방식의 패키지지만 PoC, E2E, 데이터셋 분량, 보드 부하 시험 수치와 학습 스크립트 일부의 출처. 이전 실험 스크립트 일부는 이번에 뺀 backend 함수를 부르는 함수를 그대로 담고 있음 (최종 모델의 학습·재현 경로에서는 부르지 않음) |
-| FeitCSI `.dat` 읽기 (`backend/batch.py`, `index.py`) | Channel, Doppler 탭이 Intel AX200 캡처도 열 수 있게 함. 데이터셋과 보드는 MediaTek `.bin` |
 | `scripts/cv_presence.py`, `label_frames.sh`, `mjpeg_detect_relay.py` | 로그용 웹캠 영상의 사람 검출로 라벨 작성을 돕는 도구 |

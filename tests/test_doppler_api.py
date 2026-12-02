@@ -10,21 +10,14 @@ from fastapi.testclient import TestClient
 
 from backend.app import app
 
-CAPTURES = Path(__file__).resolve().parent.parent / "captures"
+# The capture-backed tests run on ``mtk_capture`` (tests/conftest.py), a synthetic 220 s capture.
 REAL = "csi_ratio_phase_time_unwrapped"     # the real-valued Doppler metric (one-sided axis)
 
 
-def _capture_or_skip(name: str = "capture.dat") -> Path:
-    p = CAPTURES / name
-    if not p.is_file():
-        pytest.skip(f"{name} not present")
-    return p
-
-
-def test_doppler_grid_matches_its_headers() -> None:
+def test_doppler_grid_matches_its_headers(mtk_capture: Path) -> None:
     from backend.tiles import get_index
 
-    p = _capture_or_skip()
+    p = mtk_capture
     idx = get_index(p)
     r = TestClient(app).get("/api/doppler", params={
         "path": str(p), "t0": float(idx.times[0]), "t1": float(idx.times[-1]),
@@ -43,10 +36,10 @@ def test_doppler_grid_matches_its_headers() -> None:
     ({"metric": "csi_cir"}, "metric"),
     ({"metric": REAL, "win_seconds": 30.0, "t1_offset": 1.0}, "too few"),
 ])
-def test_doppler_rejects_bad_parameters(params: dict, detail: str) -> None:
+def test_doppler_rejects_bad_parameters(params: dict, detail: str, mtk_capture: Path) -> None:
     from backend.tiles import get_index
 
-    p = _capture_or_skip()
+    p = mtk_capture
     idx = get_index(p)
     t0 = float(idx.times[0])
     offset = params.pop("t1_offset", None)
@@ -56,11 +49,11 @@ def test_doppler_rejects_bad_parameters(params: dict, detail: str) -> None:
     assert detail in r.json()["detail"]
 
 
-def test_doppler_clamps_rather_than_refusing_a_long_window() -> None:
+def test_doppler_clamps_rather_than_refusing_a_long_window(mtk_capture: Path) -> None:
     """Zooming past the window length returns a spectrogram, not a 400."""
     from backend.tiles import get_index
 
-    p = _capture_or_skip()
+    p = mtk_capture
     t0 = float(get_index(p).times[0])
     r = TestClient(app).get("/api/doppler", params={
         "path": str(p), "t0": t0, "t1": t0 + 20.0,
@@ -92,11 +85,11 @@ def test_doppler_headers_are_exposed_to_browsers() -> None:
         assert name in exposed, f"{name} missing from expose_headers"
 
 
-def test_real_metrics_report_a_one_sided_axis() -> None:
+def test_real_metrics_report_a_one_sided_axis(mtk_capture: Path) -> None:
     """A real signal has a conjugate-symmetric spectrum: the axis starts at 0."""
     from backend.tiles import get_index
 
-    p = _capture_or_skip()
+    p = mtk_capture
     idx = get_index(p)
     r = TestClient(app).get("/api/doppler", params={
         "path": str(p), "t0": float(idx.times[0]), "t1": float(idx.times[-1]),
@@ -106,7 +99,7 @@ def test_real_metrics_report_a_one_sided_axis() -> None:
     assert float(r.headers["X-Doppler-FMin"]) == 0.0
 
 
-def test_the_complex_ratio_axis_is_two_sided() -> None:
+def test_the_complex_ratio_axis_is_two_sided(mtk_capture: Path) -> None:
     """The point of the complex metric: negative Doppler is a separate row.
 
     A real metric folds approaching onto receding. This one must not, so the
@@ -115,7 +108,7 @@ def test_the_complex_ratio_axis_is_two_sided() -> None:
     """
     from backend.tiles import get_index
 
-    p = _capture_or_skip()
+    p = mtk_capture
     idx = get_index(p)
     t0, t1 = float(idx.times[0]), float(idx.times[-1])
     common = {"path": str(p), "t0": t0, "t1": t1, "win_seconds": 10.0}
@@ -148,7 +141,7 @@ def test_the_complex_ratio_axis_is_two_sided() -> None:
     assert finite.min() < 0.0
 
 
-def test_a_positive_shift_lands_in_the_upper_half_of_the_grid(monkeypatch) -> None:
+def test_a_positive_shift_lands_in_the_upper_half_of_the_grid(monkeypatch, mtk_capture: Path) -> None:
     """The served row order is the renderer's contract, and it inverts here.
 
     ``stft_complex`` returns ascending frequencies; the endpoint serves row 0 =
@@ -160,11 +153,11 @@ def test_a_positive_shift_lands_in_the_upper_half_of_the_grid(monkeypatch) -> No
     """
     from backend import tiles
 
-    p = _capture_or_skip()
+    p = mtk_capture
     idx = tiles.get_index(p)
     t0, t1 = float(idx.times[0]), float(idx.times[-1])
 
-    def fake_series(path, index, frame_ids, times, interpolate, *, mimo, source_mac):
+    def fake_series(path, index, frame_ids, times, interpolate):
         t = np.asarray(times, dtype=float)
         tone = np.exp(2j * np.pi * 0.3 * (t - t[0]))
         return np.repeat(tone[:, None], 4, axis=1), t, 0
@@ -190,24 +183,18 @@ def test_a_positive_shift_lands_in_the_upper_half_of_the_grid(monkeypatch) -> No
 
 
 def test_the_complex_metric_reads_the_raw_ratio_planes() -> None:
-    """The complex ratio is rebuilt from the planes the NIC delivered (``tiles.RATIO_PLANES``), with no swap correction.
-
-    Pinned because the choice is load-bearing rather than incidental, and it
-    is not free: uncorrected, 1.2% of frame steps exceed pi outright, and a pi
-    step is a broadband impulse with energy inside 0.1-0.6 Hz. Both planes
-    move together -- a swap negates the phase and the dB amplitude, so a mixed
-    pair would describe a ratio the radio never saw.
-    """
+    """The complex ratio is rebuilt from the two ratio planes as decoded (``tiles.RATIO_PLANES``), amplitude first --
+    the order ``presence.complex_ratio`` takes them in."""
     from backend.tiles import RATIO_PLANES
 
     assert RATIO_PLANES == ("csi_ratio_amplitude", "csi_ratio_phase")
 
 
-def test_the_complex_metric_needs_no_orientation_reference() -> None:
-    """It reads the raw ratio, so it works without a transmitter selected."""
+def test_the_complex_metric_draws_without_a_transmitter_selected(mtk_capture: Path) -> None:
+    """An unfiltered capture, every sender interleaved, still draws the complex panel."""
     from backend.tiles import get_index
 
-    p = _capture_or_skip()
+    p = mtk_capture
     idx = get_index(p)
     r = TestClient(app).get("/api/doppler", params={
         "path": str(p), "t0": float(idx.times[0]), "t1": float(idx.times[-1]),
@@ -217,7 +204,7 @@ def test_the_complex_metric_needs_no_orientation_reference() -> None:
     assert int(r.headers["X-Doppler-Frames"]) > 0
 
 
-def test_doppler_values_do_not_move_with_the_window_length() -> None:
+def test_doppler_values_do_not_move_with_the_window_length(mtk_capture: Path) -> None:
     """A fixed colour range is only meaningful if the numbers hold still.
 
     An unnormalised FFT bin scales with the window: a unit tone reads 213.5 at
@@ -228,11 +215,11 @@ def test_doppler_values_do_not_move_with_the_window_length() -> None:
     """
     from backend import tiles
 
-    p = _capture_or_skip()
+    p = mtk_capture
     idx = tiles.get_index(p)
     t0, t1 = float(idx.times[0]), float(idx.times[-1])
 
-    def fake_series(path, index, frame_ids, times, interpolate, *, mimo, source_mac):
+    def fake_series(path, index, frame_ids, times, interpolate):
         t = np.asarray(times, dtype=float)
         tone = np.exp(2j * np.pi * 0.3 * (t - t[0]))
         return np.repeat(tone[:, None], 4, axis=1), t, 0
@@ -257,10 +244,10 @@ def test_doppler_values_do_not_move_with_the_window_length() -> None:
     assert all(abs(v) < 2.0 for v in peaks.values()), peaks
 
 
-def test_doppler_serves_a_fixed_colour_range() -> None:
+def test_doppler_serves_a_fixed_colour_range(mtk_capture: Path) -> None:
     from backend import tiles
 
-    p = _capture_or_skip()
+    p = mtk_capture
     idx = tiles.get_index(p)
     r = TestClient(app).get("/api/doppler", params={
         "path": str(p), "t0": float(idx.times[0]), "t1": float(idx.times[-1]),
@@ -273,7 +260,7 @@ def test_doppler_serves_a_fixed_colour_range() -> None:
     assert lo < hi
 
 
-def test_the_static_profile_takes_the_ratio_gain_out_of_the_colour() -> None:
+def test_the_static_profile_takes_the_ratio_gain_out_of_the_colour(mtk_capture: Path) -> None:
     """Two captures differing only in gain must draw the same colour.
 
     The complex ratio's absolute scale is set by how the two transmit chains
@@ -285,13 +272,13 @@ def test_the_static_profile_takes_the_ratio_gain_out_of_the_colour() -> None:
     """
     from backend import tiles
 
-    p = _capture_or_skip()
+    p = mtk_capture
     idx = tiles.get_index(p)
     t0, t1 = float(idx.times[0]), float(idx.times[-1])
     rng = np.random.default_rng(0)
 
     def series_scaled(scale: float):
-        def fake(path, index, frame_ids, times, interpolate, *, mimo, source_mac):
+        def fake(path, index, frame_ids, times, interpolate):
             t = np.asarray(times, dtype=float)
             n = t.size
             # A static path plus a small moving one, so there is a real

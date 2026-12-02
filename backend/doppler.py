@@ -1,9 +1,9 @@
 """Irregularly-sampled CSI -> uniform time grid -> Doppler spectrogram.
 
 An STFT assumes samples arrive at a constant rate. CSI frames do not: on the
-captures this was built against the median interval ranges from 56 ms to
-197 ms, the 1st percentile can be under half a millisecond, and one FeitCSI
-capture holds a single 23-second hole. So the series is resampled onto a
+captures this was built against (August-September 2026, ~5-20 Hz) the median
+interval ranges from 56 ms to 197 ms, the 1st percentile can be under half a
+millisecond, and one capture holds a single 23-second hole. So the series is resampled onto a
 uniform grid before any FFT touches it.
 
 The grid's rate comes from the *median* inter-frame interval, never from a
@@ -17,15 +17,15 @@ prototyping this module.
 Gaps are bridged by interpolation, but only up to a point. Bridging every gap
 unconditionally is the obvious choice and is what a notebook doing this by hand
 usually does -- a missed packet or two amid a 50 ms cadence is genuinely safe to
-fill in. It stops being safe at scale: this repo's FeitCSI captures hold six
-holes over 10 seconds, one of 22.9 s, and interpolating those produces a
+fill in. It stops being safe at scale: those captures held six holes over
+10 seconds, one of 22.9 s, and interpolating those produces a
 perfectly flat stretch. Flat reads as "no motion", not as "no data", which on a
 presence panel is the one lie that matters -- an empty room is exactly the
 signal being looked for.
 
 So the rule is proportional: a window is kept when the fabricated samples are a
-minority of it and blanked when they dominate. Measured on
-csi_20260813_030001.dat (130 gaps, 6.3% dead time), blanking on *any* gap kills
+minority of it and blanked when they dominate. Measured on an overnight
+capture of 2026-08-13 (130 gaps, 6.3% dead time), blanking on *any* gap kills
 32.5% of columns at a 30 s window; blanking above 50% of a window kills 3.8%,
 while the 22.9 s hole still shows as a hole.
 
@@ -183,7 +183,7 @@ def stft_average(
 
     Two different things produce NaN and they are *not* handled alike. A
     column that is non-finite for the whole capture is a structural null --
-    the DC/guard band, or a pilot CSIKit dropped -- and carries no signal at
+    the DC/guard band or a pilot -- and carries no signal at
     any time; measured on an MTK capture, 11 subcarriers of 256. Those are
     excluded from the average, because ``acc += nan`` would otherwise poison
     every bin of every window and blank the entire panel. A NaN confined to

@@ -1,7 +1,7 @@
 """/api/captures: what it reads from the sidecars beside each capture.
 
-Kept apart from test_filters.py, whose module-level skip needs
-captures/capture.dat -- none of these do.
+The walk itself -- subdirectories, symlinks, the depth cap -- is tested in
+test_filters.py.
 """
 
 from __future__ import annotations

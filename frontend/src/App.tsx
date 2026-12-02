@@ -1,8 +1,7 @@
 // The page: a capture picker and filter toolbar over four tabs -- Channel (amplitude, phase, CSI-ratio and CIR heatmaps
 // of the open capture, with the webcam strip), Doppler (spectrograms of the CSI ratio), Physics (the final presence
 // model's channels and verdict on one window of the capture) and Realtime (the final model on the board's always-on
-// stream). The capture controls sit in the toolbar (Capture.tsx). Captures are the board's MediaTek .bin files; the
-// backend still opens FeitCSI .dat files too.
+// stream). The capture controls sit in the toolbar (Capture.tsx). Captures are the board's MediaTek .bin files.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { defaultCapture, fetchCaptureConditions, fetchCaptures, fetchDoppler, fetchFilters, fetchMeta, formatBytes, truncateCaptureName, type CaptureFile, type DopplerMetric, type Filters, type Meta } from "./api";
@@ -35,9 +34,10 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { PlayIcon, PauseIcon, SunIcon, MoonIcon, SplineIcon, ArrowLeftRightIcon, ChevronRightIcon, SlidersHorizontalIcon } from "lucide-react";
+import { PlayIcon, PauseIcon, SunIcon, MoonIcon, SplineIcon, ChevronRightIcon, SlidersHorizontalIcon } from "lucide-react";
 
-const DEFAULT_PATH = "captures/capture.dat";
+// No capture picked yet: the listing effect below opens the newest one.
+const DEFAULT_PATH = "";
 
 const DEFAULT_REFRESH_MS = 300;
 // Characters the capture trigger can show at w-72 / text-sm. Every capture
@@ -46,7 +46,7 @@ const CAPTURE_NAME_CHARS = 30;
 // The dropdown list is allowed to grow past the trigger, so it can afford a
 // much longer name before eliding.
 const CAPTURE_LIST_CHARS = 44;
-const DARK_KEY = "feitcsi-dark";
+const DARK_KEY = "csi-dark";
 
 // Preferred transmitter to show on load. 'all' interleaves every sender in
 // the capture, and since two devices here transmit at roughly equal rates,
@@ -199,25 +199,10 @@ export function App() {
   // for it is already in flight. See the effect that fills it in.
   const dopplerGeomKeyRef = useRef<string | null>(null);
   const dopplerGeomInFlightRef = useRef(false);
-  // Swap correction on the CSI ratio panels. Some frames arrive with the rx
-  // streams exchanged (ratio reciprocal) or the ratio negated (phase +pi);
-  // correction puts them back. Off by default so what the panels show is what
-  // the NIC delivered: the affected frames read as vertical discontinuities,
-  // but nothing has been inferred on the viewer's behalf. Turn it on to hide
-  // that artefact once you know it is one. Detection compares each frame
-  // against its neighbours, so it needs one transmitter's own sequence -- on
-  // `all` the backend declines to act and the panels say so themselves.
-  const [swapCorrected, setSwapCorrected] = useState<boolean>(false);
   const [dark, setDark] = useState<boolean>(() => {
     const stored = localStorage.getItem(DARK_KEY);
     return stored === null ? true : stored === "true";
   });
-
-  // What the ratio panels actually show. Correction needs one transmitter's
-  // own frame sequence to compare neighbours against, so on `all` it cannot
-  // act whatever the toggle says. Deriving metric, panel title and button
-  // label from this one flag keeps the three from disagreeing.
-  const swapActive = swapCorrected && sourceMac !== "all";
 
   const [timeLink] = useState(createTimeLink);
 
@@ -226,7 +211,8 @@ export function App() {
     let inFlight = false;
 
     const poll = async () => {
-      if (cancelled || inFlight) return;
+      // Nothing to ask about until the listing has picked a capture.
+      if (cancelled || inFlight || !path) return;
       inFlight = true;
       try {
         const m = await fetchMeta(path, undefined, mimo, sourceMac);
@@ -321,6 +307,7 @@ export function App() {
   useEffect(() => {
     let cancelled = false;
     setFilters(null);
+    if (!path) return;
     fetchFilters(path)
       .then((f) => {
         if (cancelled) return;
@@ -348,15 +335,10 @@ export function App() {
       .then((c) => {
         if (cancelled) return;
         setCaptures(c);
-        // Open on the newest capture when nothing was asked for. The old
-        // default, captures/capture.dat, is a file only the first laptop ever
-        // had; on the collection host it was a 404 on every page load.
-        // The listing is newest first, and a path the user already picked
-        // (or a real default file) is left alone.
+        // Open on the newest capture when nothing was asked for. The listing
+        // is newest first, and a path the user already picked is left alone.
         setPath((current) =>
-          current === DEFAULT_PATH && c.length > 0 && !c.some((f) => f.path === DEFAULT_PATH || f.filename === DEFAULT_PATH)
-            ? defaultCapture(c).path
-            : current,
+          current === DEFAULT_PATH && c.length > 0 ? defaultCapture(c).path : current,
         );
       })
       .catch(() => {});
@@ -615,26 +597,10 @@ export function App() {
             size="sm"
             onClick={() => setAgc((v) => !v)}
             className="h-8"
-            title="Remove the receiver's per-gain-state amplitude distortion. Its AGC holds the level flat but each gain state has its own frequency response, so gain steps show as single-frame vertical stripes that are the radio rather than the room. Affects the amplitude panel only: the CSI ratio divides the gain out, so the ratio panels and the CIR and Doppler built on it are untouched. MediaTek captures only."
+            title="Remove the receiver's per-gain-state amplitude distortion. Its AGC holds the level flat but each gain state has its own frequency response, so gain steps show as single-frame vertical stripes that are the radio rather than the room. Affects the amplitude panel only: the CSI ratio divides the gain out, so the ratio panels and the CIR and Doppler built on it are untouched."
           >
             <SlidersHorizontalIcon data-icon="inline-start" />
             AGC Correction {agc ? "On" : "Off"}
-          </Button>
-
-          <Button
-            variant={swapActive ? "default" : "outline"}
-            size="sm"
-            onClick={() => setSwapCorrected((v) => !v)}
-            disabled={sourceMac === "all"}
-            className="h-8"
-            title={
-              sourceMac === "all"
-                ? "Select a single MAC to correct swaps. Detection compares each frame against its neighbours, and on all senders consecutive frames rarely come from the same one."
-                : "Put back frames whose rx streams arrived exchanged, or whose ratio arrived negated. Applies to the CSI ratio panels."
-            }
-          >
-            <ArrowLeftRightIcon data-icon="inline-start" />
-            Swap Correction {swapActive ? "On" : "Off"}
           </Button>
 
           <Button variant="outline" size="icon" onClick={toggleDark} className="h-8 w-8">
@@ -772,12 +738,12 @@ export function App() {
 
             <Heatmap
               path={path}
-              metric={swapActive ? "csi_ratio_amplitude_corrected" : "csi_ratio_amplitude"}
+              metric="csi_ratio_amplitude"
               filename={meta.filename}
               numSubcarriers={meta.num_subcarriers}
               captureTMin={meta.t_min}
               captureTMax={meta.t_max}
-              title={`CSI Ratio Amplitude (rx1/rx0)${swapActive ? " — Swap-Corrected" : ""}`}
+              title="CSI Ratio Amplitude (rx1/rx0)"
               colorLabel="Ratio amp (dB)"
               height={320}
               timeLink={timeLink}
@@ -788,14 +754,14 @@ export function App() {
             />
             <Heatmap
               path={path}
-              metric={swapActive ? "csi_ratio_phase_corrected" : "csi_ratio_phase"}
+              metric="csi_ratio_phase"
               filename={meta.filename}
               numSubcarriers={meta.num_subcarriers}
               captureTMin={meta.t_min}
               captureTMax={meta.t_max}
               minValue={-Math.PI}
               maxValue={Math.PI}
-              title={`CSI Ratio Phase (rx1/rx0)${swapActive ? " — Swap-Corrected" : ""}`}
+              title="CSI Ratio Phase (rx1/rx0)"
               colorLabel="Ratio phase (rad)"
               height={320}
               palette={TWILIGHT}
@@ -818,9 +784,9 @@ export function App() {
                 with one another. Shares the phase palette above for comparison,
                 though accumulated phase is not an angle. Unwrapping is the risk
                 this view takes: a step it misreads offsets that subcarrier by
-                2π for the rest of the capture. On MediaTek the swaps that used
-                to cause those are absent, and what is left — 0.027% of
-                subcarrier-transitions past 0.9π — is fast motion, not decode.
+                2π for the rest of the capture. On these MediaTek captures such
+                steps are rare — 0.027% of subcarrier-transitions past 0.9π —
+                and come from fast motion, not decode.
               </p>
               <Heatmap
                 path={path}

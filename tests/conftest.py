@@ -10,47 +10,22 @@ import os
 for _var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
     os.environ.setdefault(_var, "1")
 
-import struct
 from pathlib import Path
 
 import pytest
 
-from backend.index import HEADER_BYTES
 from tests.parts import PART_OF, PARTS
 
-CAPTURE = Path(__file__).resolve().parent.parent / "captures" / "capture.dat"
 
+@pytest.fixture(scope="session")
+def mtk_capture(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A synthetic MediaTek capture shaped like a board capture, shared by the tile, lattice and
+    Doppler tests: 1101 two-stream frames over 220 s from two interleaved transmitters, in bursts
+    of two every 400 ms (``tests.test_mtk.board_like_capture``). Written once per session, under
+    the temp root the API is allowed to read."""
+    from tests.test_mtk import board_like_capture
 
-@pytest.fixture
-def mixed_geometry_file(tmp_path: Path) -> Path:
-    """A small .dat with interleaved 2x1 and 2x2 frames.
-
-    Built from the first 6 frames of capture.dat. Frame 2 is rewritten as
-    2x2: num_tx patched to 2, csi_length doubled, payload duplicated so the
-    first (rx0, tx0) stream is bit-identical to the original 2x1 frame.
-
-    Requires captures/capture.dat to exist.
-    """
-    if not CAPTURE.is_file():
-        pytest.skip("captures/capture.dat not present")
-    raw = CAPTURE.read_bytes()
-
-    orig_cl = struct.unpack("I", raw[:4])[0]
-    stride = HEADER_BYTES + orig_cl
-    boundaries = [i * stride for i in range(7)]  # 6 frames + end
-
-    data = bytearray(raw[: boundaries[6]])
-    off = boundaries[2]
-    new_cl = orig_cl * 2
-    struct.pack_into("I", data, off, new_cl)
-    data[off + 47] = 2  # num_tx: 1 -> 2
-    payload_start = off + HEADER_BYTES
-    payload_end = payload_start + orig_cl
-    data[payload_end:payload_end] = data[payload_start:payload_end]
-
-    target = tmp_path / "mixed.dat"
-    target.write_bytes(bytes(data))
-    return target
+    return board_like_capture(tmp_path_factory.mktemp("mtk") / "capture.bin")
 
 
 @pytest.fixture(scope="session", autouse=True)

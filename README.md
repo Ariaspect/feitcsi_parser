@@ -23,9 +23,8 @@ the scripts behind every number of the final deck, and the final report:
 [`experiments/final_window_swa_20261130/README.md`](experiments/final_window_swa_20261130/README.md).
 
 The name `feitcsi-parser` is historical: the project began in August 2026 as
-a heatmap viewer for FeitCSI `.dat` captures (Intel AX200/AX210). Those files
-still open in the Channel and Doppler tabs; the dataset and the board are
-MediaTek `.bin`.
+a heatmap viewer for FeitCSI captures (Intel AX200/AX210). Everything here
+reads the board's MediaTek `.bin` captures only.
 
 ## The final model
 
@@ -48,23 +47,23 @@ The channels, the calibration folds and the weights file are described in
 `backend/tfm_phys.py`'s module docstring.
 
 **Training** is not part of the runtime. It ran on the collection host
-(`lg`) with PyTorch, which is deliberately not a dependency of this package:
+(`lg`) with PyTorch and scikit-learn, which are deliberately not dependencies of this package:
 the scripts are under `experiments/final_window_swa_20261130/lg/scripts/`, and
 `lg/reproduce/` (`setup.sh`, `run.sh`, `compare.py`) retrains the 60-s and
 30-s models from this checkout with a Python that has numpy, pandas,
 scikit-learn and torch. The backend only runs the exported weights. The board
-load tests and the earlier crop-min version of the deck (40-s training crops,
-P = the smallest of four 40-s crops; superseded on 2026-11-30):
-[`experiments/final_deck_20261130/`](experiments/final_deck_20261130/README.md).
+load tests are in the earlier crop-min package (superseded on 2026-11-30; its
+other results were removed on 2026-12-02 and are in the git history at
+`f6f885d`): [`experiments/final_deck_20261130/`](experiments/final_deck_20261130/README.md).
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `backend/` | FastAPI app, capture readers (`mtk.py` MediaTek `.bin`, `index.py` + `batch.py` FeitCSI `.dat`), heatmap tiles and Doppler, the final model and its streaming runtime, the capture and realtime controllers |
+| `backend/` | FastAPI app, the capture reader (`mtk.py`, MediaTek `.bin`), heatmap tiles and Doppler, the final model and its streaming runtime, the capture and realtime controllers |
 | `frontend/` | React + Vite app (`src/App.tsx`: the toolbar and the four tabs) |
 | `scripts/` | board capture, webcam labelling, ground-truth tables, model checks (see [Scripts](#scripts)) |
-| `tests/` | pytest suite, split into parts in `tests/parts.py`; `csikit_reference.py` is the CSIKit-based `.dat` parser kept as the test oracle |
+| `tests/` | pytest suite, split into parts in `tests/parts.py` |
 | `data/` | label tables (see [`data/README.md`](data/README.md)) |
 | `docs/` | `capture_tab.md` (capture controls), `farsense.md` (the FarSense breathing pipeline the model's `pk_w` / `rpm` channels use), `literature.md` (survey of CSI presence work) |
 | `experiments/` | the final deck's training, evaluation and results (see `DELIVERABLES.md`) |
@@ -158,8 +157,8 @@ Four things decide whether it stays working:
   Leave `--workers` alone.
 - **Point it at the captures.** `captures/` in the repo is always readable —
   a symlink into a data mount is the simplest option. To name the directory
-  instead, set `FEITCSI_CAPTURE_ROOTS` to an `os.pathsep`-separated list of
-  extra roots (`FEITCSI_CAPTURE_ROOTS=/data/csi:/mnt/lab`). Requests for paths
+  instead, set `CSI_CAPTURE_ROOTS` to an `os.pathsep`-separated list of
+  extra roots (`CSI_CAPTURE_ROOTS=/data/csi:/mnt/lab`). Requests for paths
   outside every root are refused. `scripts/csi_live_ship.sh` writes growing
   captures here, and a live view works on them as it does locally.
 - **Open the port.** The server binds `0.0.0.0`; the firewall still has to
@@ -178,7 +177,7 @@ After=network-online.target
 User=csi
 WorkingDirectory=/srv/feitcsi_parser
 Environment=HOST=0.0.0.0 PORT=8000
-Environment=FEITCSI_CAPTURE_ROOTS=/data/csi
+Environment=CSI_CAPTURE_ROOTS=/data/csi
 ExecStart=/usr/bin/npm run serve
 Restart=always
 RestartSec=5
@@ -243,7 +242,7 @@ expose it.
 
 | Variable | Default | Effect |
 | --- | --- | --- |
-| `FEITCSI_CAPTURE_ROOTS` | unset | Extra capture roots besides `captures/` (see [Extra roots](#extra-roots)). |
+| `CSI_CAPTURE_ROOTS` | unset | Extra capture roots besides `captures/` (see [Extra roots](#extra-roots)). |
 | `CAPTURE_PROXY_URL` | unset | Forward `/api/capture/*` and `/api/realtime/*` to the capture laptop's server (proxy mode). |
 | `CAPTURE_BOARD`, `CAPTURE_DIR`, `CAPTURE_LOCK`, `CAPTURE_SCRIPT`, `CAPTURE_SYNC_SCRIPT`, `CAPTURE_REMOTE`, `CAPTURE_REMOTE_DIR` | see `backend/capture_control.py` | The board address, where captures go, the capture lock, the scripts, the collection host. |
 | `REALTIME_AUTOSTART` | `1` | `0` keeps the Realtime stream off at startup. |
@@ -259,15 +258,14 @@ reading a growing capture; while the capture controls record, move to each
 new capture as it starts), **MIMO** and **MAC** filters, the capture
 controls ([`docs/capture_tab.md`](docs/capture_tab.md)), **Interpolate**
 (see [Interpolation](#interpolation)), **AGC Correction** (see
-[AGC correction](#agc-correction)), **Swap Correction** (see
-[Swapped rx streams](#swapped-rx-streams)), and the theme. Under it, the
+[AGC correction](#agc-correction)), and the theme. Under it, the
 capture's ground truth: the operator's label, the recorded condition (the GT
 table's words, else the scenario typed at capture) and the camera's occupied
 fraction.
 
 | Tab | Shows | API |
 |---|---|---|
-| **Channel** | Heatmaps of the open capture on one time axis: amplitude (dB), phase (rx0, folded by default), CSI ratio amplitude and phase (rx1/rx0; swap-corrected when **Swap Correction** is on and one MAC is selected), the time-unwrapped ratio phase (see [Phase views](#phase-views)), the ratio's impulse response (see [Channel impulse response](#channel-impulse-response)). A camera strip under the amplitude panel shows the webcam's person detections. | `/api/meta`, `/api/filters`, `/api/tile`, `/api/labels` |
+| **Channel** | Heatmaps of the open capture on one time axis: amplitude (dB), phase (rx0, folded by default), CSI ratio amplitude and phase (rx1/rx0: on these captures the AP's second transmit chain over its first, see [MediaTek captures](#mediatek-captures)), the time-unwrapped ratio phase (see [Phase views](#phase-views)), the ratio's impulse response (see [Channel impulse response](#channel-impulse-response)). A camera strip under the amplitude panel shows the webcam's person detections. | `/api/meta`, `/api/filters`, `/api/tile`, `/api/labels` |
 | **Doppler** | Spectrograms of the complex CSI ratio (signed) and of the time-unwrapped ratio phase; the window is set in seconds (see [Doppler](#doppler)). | `/api/doppler` |
 | **Physics** | The final model on one 61-s window of the open capture: its 13 channels raw and calibrated, the room and its reference minutes, P and the verdict, the window's CSI rate (under 30 Hz is flagged), the GT and the camera. | `/api/tfm-phys` |
 | **Realtime** | The server's always-on stream from the board, judged every 5 s by the final model (13F), with the sampling rate, the install reference (**Install reference** takes the next five complete minutes, room empty) and start / stop. Runs whether or not the tab is open. | `/api/realtime/*` |
@@ -309,7 +307,7 @@ to the capture roots.
 ### `GET /api/meta`
 
 Query params:
-- `path` — path to a capture (`.bin` or `.dat`)
+- `path` — path to a capture (`.bin`)
 - `mimo`, `source_mac` — optional filters, `'all'` or a specific value
 
 Builds the frame index only — no payload is decoded — so it stays cheap on
@@ -326,8 +324,7 @@ Query params:
 - `width` — output columns, normally the plot width in pixels
 - `metric` — one of `amplitude`, `phase`, `csi_ratio_amplitude`,
   `csi_ratio_phase`, `csi_ratio_phase_time_unwrapped`
-  (see [Phase views](#phase-views)), `csi_ratio_phase_corrected`,
-  `csi_ratio_amplitude_corrected` (see [Swapped rx streams](#swapped-rx-streams)),
+  (see [Phase views](#phase-views)),
   `csi_cir` (see [Channel impulse response](#channel-impulse-response))
 - `mimo`, `source_mac` — optional filters, `'all'` or a specific value
 - `interpolate` — default `true`; see [Interpolation](#interpolation) below
@@ -347,7 +344,6 @@ headers:
 | `X-Tile-Frames` | Frames decoded. |
 | `X-Tile-Total` | Frames in `[t0, t1]` before sampling. |
 | `X-Tile-Exact` | `1` if no chunk needed stride sampling. |
-| `X-Tile-Anchored` | `0` when a corrected metric had no absolute orientation to anchor to (no single MAC selected). |
 | `X-Tile-Agc` / `X-Tile-AgcStates` | `1` if the AGC correction applied, and how many gain states the capture has. |
 | `X-Tile-VMin` / `X-Tile-VMax` | Finite extrema, measured on frames sampled across the capture. |
 | `X-Tile-PLow` / `X-Tile-PHigh` | 1st/99th percentiles — the robust scale the amplitude plot locks to. |
@@ -424,10 +420,9 @@ Query params:
 Resampling a 5 Hz capture onto a wider grid manufactures peaks above its own
 Nyquist; the same mistake decimates a faster capture and truncates the top of
 its band. It is measured over the whole (filtered) capture rather than the
-frames in view, so the frequency axis does not rescale as you zoom —
-`capture.dat`'s 1st-percentile interval is 0.42 ms, and a short slice that
-happens to be all burst would otherwise report 1144 Hz against its true
-5.1 Hz.
+frames in view, so the frequency axis does not rescale as you zoom — a short
+slice that happens to be all burst would otherwise report a rate far above
+the capture's.
 
 Returns `400` for an unknown metric, or a range too short to hold even a
 minimum 8-sample window.
@@ -439,7 +434,7 @@ Populates the file picker.
 
 ```json
 [{"filename": "20261023/20261023_132301.bin",
-  "path": "/srv/feitcsi/captures/20261023/20261023_132301.bin",
+  "path": "/srv/csi/captures/20261023/20261023_132301.bin",
   "size_bytes": 144104752,
   "mtime": 1792729381.0,
   "room": "env3-1", "gt": "person", "gt_source": "operator", "camera_occupancy": 0.82}]
@@ -458,9 +453,9 @@ fields for one capture, read fresh.
 
 Directory symlinks **are** followed, so a large archive can be mounted in with
 `ln -s /mnt/data/csi captures/archive`. Symlink cycles terminate, dangling
-links are skipped, and the walk stops at 8 levels deep. `.dat` is FeitCSI,
-`.bin` is MediaTek — but the suffix only decides what gets *listed*; the parser
-is chosen by sniffing the bytes, so a misnamed file still reads correctly.
+links are skipped, and the walk stops at 8 levels deep. Only `.bin` files are
+listed, and a file is read only if its bytes are a MediaTek capture
+(`mtk.can_read`); anything else is a `400`.
 
 ### `GET /api/labels`
 
@@ -552,8 +547,8 @@ uv run python scripts/test_changed.py      # only what the working-tree change r
 npm --prefix frontend test                 # frontend (vitest)
 ```
 
-Tests that need a capture (`captures/capture.dat`, a labelled capture, the
-scenario C recording) skip when it is absent.
+Tests that need a capture (a labelled capture, the scenario C recording, a
+ping or beacon capture) skip when it is absent.
 
 ## AGC correction
 
@@ -610,8 +605,6 @@ Doppler shift is `f_d = 2v/λ`, so at 5 GHz a 1 m/s hand movement sits near
 
 | capture | frames | PRF | worst gap | Nyquist |
 |---|---|---|---|---|
-| `capture.dat` | 1,101 | 5.1 Hz | 401 ms | ±2.5 Hz |
-| `csi_20260813_030001.dat` | 65,219 | 11.6 Hz | **22,946 ms** | ±5.8 Hz |
 | `20260822_070002.bin` | 60,796 | 17.9 Hz | 116 ms | ±8.9 Hz |
 
 So this is a respiration-and-presence instrument, not a gesture one. Measured
@@ -636,14 +629,14 @@ blanked once more than `max_gap_fraction` (default 50%) of its window was
 invented.
 
 Bridging *every* gap unconditionally is the tempting simplification and is
-wrong here. These captures hold six holes over 10 seconds, one of 22.9 s, and
-interpolating those produces a perfectly flat stretch — and flat reads as "no
-motion", not "no data", which on a presence panel is the one lie that matters.
-Blanking on *any* gap is equally wrong in the other direction: on
-`csi_20260813_030001.dat`, 130 gaps of which 66% are under a second (35 s in
-total) blanked **32.3%** of columns against 6.3% real dead time. The
-proportional rule leaves **3.8%** blank, and the 22.9 s hole still shows as a
-hole.
+wrong. The August captures this was built against held six holes over 10
+seconds, one of 22.9 s, and interpolating those produces a perfectly flat
+stretch — and flat reads as "no motion", not "no data", which on a presence
+panel is the one lie that matters. Blanking on *any* gap is equally wrong in
+the other direction: on an overnight capture with 130 gaps, 66% of them under
+a second (35 s in total), it blanked **32.3%** of columns against 6.3% real
+dead time. The proportional rule leaves **3.8%** blank, and the 22.9 s hole
+still shows as a hole.
 
 Subcarriers that are non-finite for the whole capture (DC/guard band, dropped
 pilots — 11 of 256 on an MTK file) are excluded from the average rather than
@@ -660,9 +653,9 @@ Accepted spellings:
 
 | Form | Example |
 |---|---|
-| Root-relative, nested included | `capture.dat`, `2026-08/day1/x.dat` |
-| Legacy repo-root-relative | `captures/capture.dat` |
-| Absolute, inside a root | `/srv/feitcsi/captures/2026-08/day1/x.dat` |
+| Root-relative, nested included | `20261023_132301.bin`, `20261023/20261023_132301.bin` |
+| Repo-root-relative | `captures/20261023_132301.bin` |
+| Absolute, inside a root | `/srv/csi/captures/20261023/20261023_132301.bin` |
 
 A `..` component is **rejected outright** rather than normalised, so no request
 can climb out of a root. `/etc/passwd`, `../pyproject.toml`, and an absolute
@@ -683,7 +676,7 @@ ln -s /mnt/data/csi captures/archive
 mount than symlink it in can name more, separated by `:`:
 
 ```bash
-FEITCSI_CAPTURE_ROOTS=/mnt/data/csi:/srv/archive npm run serve
+CSI_CAPTURE_ROOTS=/mnt/data/csi:/srv/archive npm run serve
 ```
 
 Only `captures/` is walked by `/api/captures`; extra roots are readable by
@@ -719,11 +712,10 @@ actually reported; `true` (the default) is the smoothed one most panels are
 easier to read in.
 
 The time-axis fill is a plain weighted average for every metric except the
-three wrapped-phase ones (`phase`, `csi_ratio_phase`,
-`csi_ratio_phase_corrected`). Averaging a wrapped angle directly is wrong at
+two wrapped-phase ones (`phase`, `csi_ratio_phase`). Averaging a wrapped angle directly is wrong at
 the branch cut: a frame at +3.1 rad and its neighbour at -3.1 rad are 0.08 rad
 apart on the circle, and a plain average lands near 0 rad — the long way
-round. Those three metrics are blended as `exp(i*phase)` and converted back
+round. Those two metrics are blended as `exp(i*phase)` and converted back
 with `atan2`, which follows the circle instead. Every other metric, including
 the time-unwrapped ratio phase, is by construction no longer an angle on a
 circle and takes the plain average.
@@ -756,233 +748,10 @@ An unwrapped trace is not an angle on a circle any more, so the frontend
 gives it a sequential palette and fits the color scale to the first tile's
 1st/99th percentile band, exactly as amplitude does.
 
-## Swapped rx streams
-
-Two independent corruptions hit the CSI ratio, and they have different
-signatures. Both render as inverted-looking colour on a cyclic colormap,
-which is why they are easy to confuse by eye:
-
-| | what happens to the ratio | phase | dB amplitude | looks like |
-|---|---|---|---|---|
-| **swap** | reciprocal (`rx0/rx1`) | negated | negated | isolated columns |
-| **rotation** | multiplied by −1 | shifted by π | unchanged | multi-second blocks |
-
-Together they give four states (`r`, `−r`, `1/r`, `−1/r`), and both are
-corrected. Measured on one transmitter over 8000 frames of
-`csi_20260813_030001.dat`, rotations occur at 62 of 7999 transitions — rare
-events, but each one flips a whole block until the next one flips it back.
-One such block spanned 2127.9–2135.9 s; correcting it removed all 79 affected
-columns from the tile.
-
-The swap's signature is exact: the complex ratio is inverted, which
-**negates the phase and negates the dB amplitude** together. On screen it
-reads as an isolated column in mirrored colours — visually distinct from
-the transparent columns where no frame exists at all.
-
-Measured on one transmitter over 6000 frames, an affected frame deviates from
-the mean of its two neighbours by 1.664 rad where a normal frame deviates by
-0.116; negating it gives 0.103, back at baseline. The dB amplitude agrees
-(5.034 → 0.625). Only the ratio metrics are affected — rx0's own amplitude and
-phase are undisturbed.
-
-`csi_ratio_phase_corrected` and `csi_ratio_amplitude_corrected` put them back.
-Detection runs on the ratio phase for both, so the two panels always agree
-about which frames were flipped.
-
-Effect at short inter-packet gaps, where the channel cannot physically have
-moved and any large step is therefore an artefact:
-
-| gap | transitions > 0.5 rad, before | after |
-|---|---|---|
-| < 2 ms | 4.55% | **1.14%** |
-| 80–150 ms | 19.85% | 13.57% |
-| > 150 ms | 30.02% | 24.94% |
-
-The residual at longer gaps is largely genuine channel evolution, not missed
-swaps.
-
-### The algorithm
-
-Orientation is not observable from a single frame, so every decision is made
-by comparing frames against each other. Three phase passes run in a loop, each
-covering the others' blind spot, then two anchors settle which way up the
-result sits — against a **reference measured once for the whole capture**:
-
-0. **Reference.** Comparing frames to each other can only ever produce an
-   answer that is self-consistent *within the batch being looked at*, and
-   there are always two such answers. Which one a view lands on then depends
-   on which frames the view contains — so panning or zooming inverted whole
-   panels, at a measured 12% of positions at a 200-frame zoom. Both anchors
-   below originally derived their reference from the batch in front of them,
-   which is what made this structural rather than a tuning problem.
-
-   `build_reference` measures the two quantities once, from a few thousand
-   frames drawn evenly across the capture: the median dB band profile and the
-   mean phase direction. Both are majority statistics and the corruption is
-   the minority (4.1% of frames swapped, 14.2% a π out), so raw frames
-   already point the right way in bulk and no prior correction is needed to
-   measure them — the chicken-and-egg does not arise. Every tile of that
-   capture is then judged against the same absolute orientation, and a
-   frame's verdict is the same whichever view asked for it. Cost is one
-   decode of ~4096 frames per capture per transmitter (~0.2 s), cached.
-
-   It is per *transmitter*, because the band profile is a property of one
-   pair of antennas; blending two senders' profiles anchors to neither. So a
-   selected `source_mac` is required, and `reference is not None` is the
-   single switch on whether the ratio is corrected at all — a view can never
-   be half-corrected, nor claim a correction it did not get. No reference is
-   also issued when a sender's band is too flat to correlate against or its
-   phase names no clear direction. In every such case the ratio is passed
-   through exactly as decoded and the tile reports `X-Tile-Anchored: 0`, which
-   the heatmap surfaces as *⚠ uncorrected — select a transmitter*.
-
-1. **Chain.** Every adjacent pair is fitted twice — `phi_i` against
-   `phi_prev`, and `-phi_prev` — and the better fit wins. Its *offset* then
-   says whether a π rotation came along too. Both decisions accumulate as
-   parities, so a run of affected frames needs no special handling.
-   *Blind spot:* it propagates. One unreadable transition — a dropout, or a
-   stride-sampled view where neighbours sit 400 ms apart instead of 100 —
-   and everything downstream stays inverted until another miss undoes it.
-2. **Refine.** Each frame is re-decided against the circular mean of its
-   neighbours, a consensus no single frame can move, so mistakes stay local.
-   *Blind spot:* a large inverted region agrees with itself, and the
-   symmetric window straddles a boundary and goes incoherent right where it
-   matters.
-3. **Merge.** Each candidate split point is judged by comparing the mean of
-   the frames *before* it against the mean of those *after*. Averaging many
-   frames per side lifts the signal far above what any single pair carries,
-   so a boundary no adjacent comparison could resolve becomes obvious.
-   Non-maximum suppression keeps one detection per boundary.
-
-Scoring uses the correlation's **magnitude** to choose the orientation and
-its **angle** to choose the rotation — magnitude alone is offset-blind and
-cannot see a rotation at all.
-
-4. **Amplitude anchor.** Everything above compares frames only to other
-   frames, which can place a boundary perfectly and still leave the entire
-   region *between* two of them inverted — internally consistent, so no
-   phase-based check ever objects. The dB ratio amplitude settles it: a swap
-   negates it too, and its shape across the band is fixed by the antennas
-   rather than the moving channel. Every 2000-frame chunk of an hourly
-   capture correlates +0.955 to +0.999 with the file's median profile, so a
-   stretch that anti-correlates is simply wrong.
-
-   With a reference the profile comes from the capture rather than from the
-   frames being judged, so there is no risk of confirming a window's own
-   inversion, no iteration to a fixed point, and no run-length gate — an
-   absolute reference can only ever flip a sign that is already wrong. It
-   also drops the ≥400-frame minimum, which is what used to leave every
-   zoomed-in view with no absolute orientation at all. Without a reference
-   the older behaviour stands: only runs of ≥200 frames are re-oriented, and
-   isolated frames stay with the phase passes.
-
-   This pass exists because the phase-only version shipped a regression: it
-   removed the real isolated swaps and then inverted a 1400-second block on
-   top. Across the 20 hourly captures it took frames sitting in the wrong
-   orientation from a mean of 4.1% (44.4% on the worst file) to **0.0%**.
-
-   It needs a profile with real shape — below `MIN_PROFILE_STD` it declines
-   rather than acting on noise.
-
-5. **Rotation anchor.** The amplitude cannot settle the *rotation* parity,
-   because multiplying the ratio by −1 leaves the dB amplitude exactly where
-   it was. And rotations are not rare — on an hourly capture ~24% of
-   transitions carry a π offset (the distribution is sharply bimodal: 6174
-   transitions below 0.3 rad, 1955 between 2.90 and π, only 28 in between),
-   so the parity toggles thousands of times and one miscount flips everything
-   after it.
-
-   What anchors it is the phase's own mean direction. Each frame's circular
-   mean over subcarriers points somewhere, and that direction is set by the
-   fixed offset between the antennas rather than the moving channel: measured
-   over an hour it holds at +1.3 rad end to end, while a wrongly-rotated
-   stretch sits at −1.8. A full π apart, separable by sign. Across the 20
-   captures this took columns sitting a π from the capture mean from 14.2% to
-   **0.3%**. As with the amplitude anchor, a reference turns this from a
-   comparison with the batch into a single pass against a fixed direction.
-
-6. **Stride-sampled views.** A decimated view is not a frame sequence: its
-   rows are seconds apart, so the chain and refine passes have nothing to
-   compare against and are skipped entirely. The anchors carry the whole
-   decision, judging each frame on its own against the reference — and
-   *without smoothing*, because smoothing works by borrowing evidence from
-   neighbours that share a state, which sampled rows do not. Measured against
-   the native-rate answer, this errs on 5% of frames at every stride from 2
-   to 64; averaging 5 neighbours errs on 14–23%, and leaving the frames
-   uncorrected errs on 28%. What is lost is the isolated single-frame swaps,
-   which at those zooms occupy a fraction of one column and cannot be seen.
-
-Windows are corrected with a 128-frame context margin that is then trimmed
-off, so the frames at a tile's or a cache block's edge are decided on the same
-neighbours a full-capture pass would have given them. Without it a 200-frame
-view disagreed with the capture-scale answer somewhere in 28 of 198 positions;
-with it, 4 — and none of them an inversion.
-
-Measured across all 20 hourly captures at the full-file view (the worst case,
-where stride sampling puts adjacent columns ~4.5 s apart), inverted column
-*transitions* fall from **2514 to 4** — and 3 of those 4 are confirmed genuine
-channel rotations at full resolution, not misses.
-
-That transition count is a trap worth flagging, because it was believed for
-longer than it should have been: a uniformly inverted block has only **two**
-boundaries no matter how wide it is, and transitions touching a NaN gap are
-skipped entirely. A count of 4 was therefore perfectly consistent with two
-enormous inverted regions. The honest metric is the fraction of *frames* whose
-orientation disagrees with the amplitude profile, which is what the anchor
-above is measured on. Cost is ~0.5 s per round on
-a full 8192-frame tile and ~0.04 s on a typical zoomed view.
-
-### Properties worth knowing
-
-Three properties of the method are worth knowing before relying on it:
-
-- **It needs a single transmitter selected, and does nothing without one.**
-  Detection is relative — a frame is judged against its neighbours. On
-  `source_mac=all` consecutive frames come from different senders (14% and 7%
-  same-sender on the two transmitters of an hourly capture), so `_chain`
-  compares two senders 86–93% of the time and the confidence gate declines.
-  Measured on the same frames, correcting on one transmitter's own sequence
-  leaves **0.3–0.6%** of steps above π/2, where correcting the interleaved
-  stream leaves **11.2–11.6%** — against 12.4–13.2% uncorrected. It bought
-  almost nothing and reported itself as done, so on `all` the correction is
-  now skipped outright and the panel shows the raw ratio.
-- **The flag means "opposite orientation to frame 0", not "anomalous".**
-  Parity accumulates along the sequence, so roughly half the frames in a long
-  batch carry the flag even though individual swaps are rare.
-- **Orientation needs the capture, not the window.** Which of the two states
-  is "correct" is not observable from a single frame and not observable from
-  a window either — see step 0. With a reference the answer is a property of
-  the capture; without one it falls back to a majority vote over the batch,
-  which is stable only as long as the batch is, and which is wrong exactly
-  when the minority assumption fails (a window landing inside a long
-  corrupted stretch).
-- **A genuine π channel rotation is indistinguishable from an artificial
-  one** when it lands between two sampled instants. At heavy zoom-out the
-  remaining handful of inverted-looking transitions are real events in the
-  room, and correcting them would be destroying data. Zoom in and they
-  resolve into ordinary continuous motion.
-
-A note on the fitting metric, because it is a trap worth documenting: the
-alignment score `|mean(exp(i(x - y)))|` is **invariant to a constant phase
-offset**, so a π-rotated block scores a perfect 1.0 against its neighbours
-and reads as "identical". That is exactly why rotations went unnoticed at
-first. `_fit` therefore returns the offset alongside the quality, and the
-rotation decision reads the offset while the swap decision reads the
-quality — scoring with the offset folded in would rate a perfectly-explained
-rotated frame as unrelated and hide it completely.
-
-The cause of either is unidentified. All 272 header bytes were scanned and
-none separates affected frames from normal ones; the documented `antenna_a`
-and `antenna_b` bits in `rate_flags` are constant, and bit 20 — the only bit
-that varies — does not correlate (its two groups align at 0.999 *as-is*).
-No per-frame property identifies them either. Note that CSIKit parses only
-about eight fields out of the 272 header bytes, so most of the header has no
-known semantics: "nothing found" is not "nothing there".
-
 ## Channel impulse response
 
-`csi_cir` inverse-FFTs the **CSI ratio** (tpi1/tpi0 on a MediaTek capture,
-rx1/rx0 on FeitCSI) along the subcarrier axis into delay
+`csi_cir` inverse-FFTs the **CSI ratio** (tpi1/tpi0, see
+[MediaTek captures](#mediatek-captures)) along the subcarrier axis into delay
 (`backend.cir`). Where every other panel reads the channel in frequency, this
 one reads it in delay: a change at a different path length lands on a
 different tap instead of showing up as ripples across subcarriers.
@@ -1016,36 +785,20 @@ DC-centred rather than in FFT bin order (see [Data Format](#data-format)):
 `ifftshift` before it (skipping it moves every echo to the wrong delay, it
 does not blur), and `fftshift` after it, so the panel reuses the centred axis
 of the frequency-domain panels, labelled in metres of excess path. Null subcarriers
-(the MTK guard band, whatever CSIKit dropped on a FeitCSI capture) are read
-as zero energy on that tone; a frame with no ratio stays NaN rather than
-becoming a confident flat zero. On FeitCSI the unusable subcarriers are
-*deleted* rather than zeroed, so the comb is not uniform and the response
-carries extra sidelobe smearing: good enough for relative timing, not for
-the last dB. A CIR row is a delay tap, not a subcarrier, so the tile layer's
+(the guard band, DC and pilots) are read as zero energy on that tone; a frame
+with no ratio stays NaN rather than becoming a confident flat zero. A CIR row is a delay tap, not a subcarrier, so the tile layer's
 per-cell coverage check does not apply; per-*frame* coverage still holds.
 
 ## Data Format
 
-FeitCSI `.dat` files are binary: sequence of `272-byte header + CSI block`
-records. The header's first word is the payload length, so frames are
-self-delimiting and can be decoded as they are appended. CSIKit supplies
-header parsing, pilot interpolation, and RSSI scaling.
-
-Subcarriers arrive already centred — index 0 is the lowest subcarrier and
-index N/2 is DC. They are **not** in FFT bin order, so `fftshift` must not be
-applied: it would split the contiguous spectrum and weld the two outer edges
-together.
-
-See https://feitcsi.kuskosoft.com/csi_format/ for the on-wire spec.
-
 ### MediaTek captures
 
 Captures pulled off the LG webOS board (`/var/iwtools/iw-priv`, read from
-`/proc/net/wlan/csi_data`) are a different format entirely and are detected by
-sniffing, not by extension. Records are self-delimiting TLVs —
+`/proc/net/wlan/csi_data`) are checked by sniffing the bytes (`mtk.can_read`),
+not by extension. Records are self-delimiting TLVs —
 `magic 0xAC | length u16 LE | tag(1) len(2 LE) value ...` — samples are 14-bit
 signed rather than `int16`, and subcarriers arrive in raw FFT bin order, so
-here `fftshift` **is** required, the exact opposite of the FeitCSI rule above.
+`fftshift` is applied on decode (index N/2 is then DC).
 A frame is a *group* of up to four records closed by bit 15 of tag 18, never a
 run sharing a timestamp: the millisecond clock ticks mid-group.
 
@@ -1054,12 +807,10 @@ axes are told apart by the transmitter's cyclic shift, which 802.11 applies
 per transmit chain and to nothing else: dividing along `tpi` leaves a ramp,
 dividing along `rpi` leaves none. So `tpi` indexes the AP's transmit chains,
 and it is `tpi` that gets mapped onto the pipeline's rx axis, because
-everything downstream reads the ratio off `rx1/rx0`. **A MediaTek capture's
-"CSI ratio" therefore compares two antennas at the far end of the link**,
-where a FeitCSI capture's compares two on the receiver. Both cancel the
-receiver's CFO/SFO — the two halves come out of one packet, one receive chain
-and one timing recovery — but they are not the same physical quantity and
-should not be pooled or plotted on a shared scale.
+everything downstream reads the ratio off `rx1/rx0`. **The "CSI ratio"
+therefore compares two antennas at the far end of the link**, not two on the
+receiver. It cancels the receiver's CFO/SFO all the same — the two halves come
+out of one packet, one receive chain and one timing recovery.
 
 `rpi` plane 1 is real signal, not a dead chain (59.43 dB against plane 0's
 59.95 dB, smooth across frequency at 0.995), so it is not obvious from the
@@ -1079,8 +830,8 @@ meaningless: the raw ratio phase of `capture1.bin` has a circular resultant of
 0.010, indistinguishable from uniform, where removing the ramp lifts it to
 0.842.
 
-The ramp is measured once per file — not per view, for the reason the
-orientation reference is also anchored to the file — and subtracted about each
+The ramp is measured once per file — not per view, so panning or zooming
+cannot change it — and subtracted about each
 band's own DC bin, so a 20 MHz and an 80 MHz frame land on one phase
 reference. Only `csi_ratio_phase` is affected; `ratio_amp` is unchanged
 because the correction is a unit-magnitude rotation, and `amplitude`/`phase`

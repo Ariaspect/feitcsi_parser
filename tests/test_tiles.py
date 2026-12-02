@@ -1,37 +1,26 @@
-"""Tests for backend.tiles — pre-aggregated tile serving and the /api/tile, /api/meta endpoints."""
+"""Tests for backend.tiles — pre-aggregated tile serving and the /api/tile, /api/meta endpoints.
+
+Most run on ``mtk_capture`` (tests/conftest.py): a synthetic MediaTek capture of 1101 two-stream
+frames over 220 s, in bursts of two every 400 ms.
+"""
 
 from __future__ import annotations
 
-import struct
-import tempfile
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-from backend.batch import decode_frames
-from backend.index import HEADER_BYTES, MAX_TICK, TICK_RESOLUTION, FrameIndex
-from tests.csikit_reference import load_capture
+from backend.mtk import MTKIndex, decode_frames
 from backend.tiles import (
-    BLOCK_SIZE,
     CHUNK_COLUMNS,
     CHUNK_FRAME_BUDGET,
-    _base_with_context,
     _block_cache,
     _interpolate_time_gaps,
-    _needs_reference,
-    _ref_cache,
     compute_tile,
-    get_index,
-    get_reference,
     reset_tile_caches,
 )
-
-CAPTURE = Path(__file__).resolve().parent.parent / "captures" / "capture.dat"
-
-pytestmark = pytest.mark.skipif(
-    not CAPTURE.is_file(), reason="captures/capture.dat not present"
-)
+from tests.test_mtk import MAC, MAC_B, RPI_PLANE, band, board_like_times_ms, frame_groups, group_records
 
 
 # ----------------------------------------------------------------------- #
@@ -40,13 +29,8 @@ pytestmark = pytest.mark.skipif(
 
 
 @pytest.fixture(scope="module")
-def index() -> FrameIndex:
-    return FrameIndex(CAPTURE)
-
-
-@pytest.fixture(scope="module")
-def reference():
-    return load_capture(CAPTURE)
+def index(mtk_capture: Path) -> MTKIndex:
+    return MTKIndex(mtk_capture)
 
 
 @pytest.fixture(autouse=True)
@@ -62,7 +46,7 @@ def _clean_caches():
 # ----------------------------------------------------------------------- #
 
 
-def _full_range(index: FrameIndex) -> tuple[float, float]:
+def _full_range(index: MTKIndex) -> tuple[float, float]:
     """Time range covering every frame.
 
     Exactly [times[0], times[-1]] -- no epsilon.  That is what /api/meta
@@ -110,21 +94,21 @@ def _assert_grids_equal(actual: np.ndarray, expected: np.ndarray) -> None:
 # ----------------------------------------------------------------------- #
 
 
-def test_full_range_tile_reproduces_decode(index: FrameIndex) -> None:
+def test_full_range_tile_reproduces_decode(index: MTKIndex, mtk_capture: Path) -> None:
     """A tile whose width equals the frame count reproduces decode_frames,
     modulo the documented aggregation (max-hold where two frames share a
     column, NaN where a column has none)."""
     width = index.count
     t0, t1 = _full_range(index)
 
-    grid, meta = compute_tile(CAPTURE, t0, t1, width, "amplitude")
+    grid, meta = compute_tile(mtk_capture, t0, t1, width, "amplitude")
 
     assert grid.shape[0] == index.num_subcarriers
     assert grid.shape[1] <= width, "the lattice never returns more than asked for"
     assert meta["exact"] is True
 
     all_ids = np.arange(index.count)
-    amp, _, _, _ = decode_frames(CAPTURE, index, all_ids)
+    amp, _, _, _ = decode_frames(mtk_capture, index, all_ids)
 
     # Independently compute the expected grid using the same column logic --
     # off the lattice the tile reports, which is what it was built on.
@@ -143,7 +127,7 @@ def test_full_range_tile_reproduces_decode(index: FrameIndex) -> None:
     # Reproduce the sampling-gap fill: empty columns are linearly
     # interpolated between their two bracketing decoded frames when within
     # the self-tuned gap_limit. This mirrors the fill in compute_tile
-    # exactly -- the bimodal timing of the real capture means many columns
+    # exactly -- the bimodal timing of the capture means many columns
     # receive no frame at width=frame_count, and those within gap_limit are
     # now filled rather than NaN.
     decoded_times = times
@@ -177,7 +161,7 @@ def test_full_range_tile_reproduces_decode(index: FrameIndex) -> None:
 # ----------------------------------------------------------------------- #
 
 
-def test_max_hold_two_frames_one_column(index: FrameIndex) -> None:
+def test_max_hold_two_frames_one_column(index: MTKIndex, mtk_capture: Path) -> None:
     """Two frames in one column: the per-subcarrier max comes out.
 
     Asking for one column no longer produces exactly one: the tile covers the
@@ -186,7 +170,7 @@ def test_max_hold_two_frames_one_column(index: FrameIndex) -> None:
     """
     t0 = float(index.times[10])
     t1 = float(index.times[11]) + (float(index.times[12]) - float(index.times[11])) / 2
-    grid, meta = compute_tile(CAPTURE, t0, t1, 1, "amplitude")
+    grid, meta = compute_tile(mtk_capture, t0, t1, 1, "amplitude")
 
     edges, _ = _lattice(grid, meta)
     col = int(np.searchsorted(edges, float(index.times[10]), side="right") - 1)
@@ -198,7 +182,7 @@ def test_max_hold_two_frames_one_column(index: FrameIndex) -> None:
     )
     assert len(ids) >= 2, "test misconfigured: need two frames in one column"
 
-    amp, _, _, _ = decode_frames(CAPTURE, index, ids)
+    amp, _, _, _ = decode_frames(mtk_capture, index, ids)
     expected = np.max(amp, axis=0)[::-1].astype(np.float32)
 
     _assert_grids_equal(grid[:, col], expected)
@@ -210,11 +194,11 @@ def test_max_hold_two_frames_one_column(index: FrameIndex) -> None:
 # ----------------------------------------------------------------------- #
 
 
-def test_phase_nearest_to_centre(index: FrameIndex) -> None:
+def test_phase_nearest_to_centre(index: MTKIndex, mtk_capture: Path) -> None:
     """Phase: the frame closest to the column centre wins."""
     t0 = float(index.times[10])
     t1 = float(index.times[12])
-    grid, meta = compute_tile(CAPTURE, t0, t1, 1, "phase")
+    grid, meta = compute_tile(mtk_capture, t0, t1, 1, "phase")
 
     # Checked per lattice column: each one that holds frames must carry the
     # frame nearest *its own* centre, not the requested window's.
@@ -227,7 +211,7 @@ def test_phase_nearest_to_centre(index: FrameIndex) -> None:
         if len(ids) == 0:
             continue
         nearest = int(ids[np.argmin(np.abs(index.times[ids] - centres[col]))])
-        _, phase, _, _ = decode_frames(CAPTURE, index, np.array([nearest]))
+        _, phase, _, _ = decode_frames(mtk_capture, index, np.array([nearest]))
         _assert_grids_equal(grid[:, col], phase[0][::-1].astype(np.float32))
         checked += 1
     assert checked >= 1, "no column held a frame"
@@ -238,12 +222,12 @@ def test_phase_nearest_to_centre(index: FrameIndex) -> None:
 # ----------------------------------------------------------------------- #
 
 
-def test_gap_columns_are_nan(index: FrameIndex) -> None:
+def test_gap_columns_are_nan(index: MTKIndex, mtk_capture: Path) -> None:
     """Columns with no frames are NaN, not zero or carry-forward."""
     # Range extends well beyond the capture on both sides.
     t0 = float(index.times[0]) - 10.0
     t1 = float(index.times[-1]) + 10.0
-    grid, _ = compute_tile(CAPTURE, t0, t1, 200, "amplitude")
+    grid, _ = compute_tile(mtk_capture, t0, t1, 200, "amplitude")
 
     assert grid.shape[0] == index.num_subcarriers
     assert grid.shape[1] <= 200
@@ -252,37 +236,30 @@ def test_gap_columns_are_nan(index: FrameIndex) -> None:
     assert np.all(np.isnan(grid[:, -1]))
 
 
-def test_neg_inf_preserved(index: FrameIndex) -> None:
-    """-inf from db(0) is preserved as -inf, not turned into NaN."""
+def test_neg_inf_preserved(index: MTKIndex, mtk_capture: Path) -> None:
+    """-inf from db(0) is preserved as -inf, not turned into NaN.
+
+    Uninterpolated, a structural null (DC, pilot) decodes to db(0) = -inf.
+    Max-hold keeps it wherever every frame in the column has it.
+    """
     t0, t1 = _full_range(index)
-    width = index.count
-    grid, _ = compute_tile(CAPTURE, t0, t1, width, "amplitude")
+    grid, meta = compute_tile(mtk_capture, t0, t1, index.count, "amplitude", interpolate=False)
+    amp, _, _, _ = decode_frames(mtk_capture, index, np.arange(index.count), interpolate=False)
+    assert np.isneginf(amp).any(), "fixture no longer has a structural null"
 
-    all_ids = np.arange(index.count)
-    amp, _, _, _ = decode_frames(CAPTURE, index, all_ids)
-
-    # If the decoded data has -inf, the tile must have -inf at the
-    # corresponding positions (for single-frame columns).
-    if np.any(np.isneginf(amp)):
-        # Find a column with exactly one frame that has -inf.
-        times = index.times
-        span = t1 - t0
-        col_edges = t0 + np.arange(width + 1, dtype=np.float64) / width * span
-        col_starts = np.searchsorted(times, col_edges[:-1], side="left")
-        col_ends = np.searchsorted(times, col_edges[1:], side="left")
-
-        found = False
-        for x in range(width):
-            s, e = int(col_starts[x]), int(col_ends[x])
-            if e - s == 1 and np.any(np.isneginf(amp[s])):
-                sc = np.where(np.isneginf(amp[s]))[0]
-                # After flip, subcarrier sc maps to row num_sc - 1 - sc.
-                for sc_idx in sc:
-                    assert np.isneginf(grid[index.num_subcarriers - 1 - int(sc_idx), x])
-                    found = True
-        assert found, "expected at least one -inf position in a single-frame column"
-    # If no -inf in the data, the tile should have none either.
-    assert not np.any(np.isneginf(grid)) if not np.any(np.isneginf(amp)) else True
+    edges, _ = _lattice(grid, meta)
+    starts = np.searchsorted(index.times, edges[:-1], side="left")
+    ends = np.searchsorted(index.times, edges[1:], side="left")
+    checked = 0
+    for x in range(grid.shape[1]):
+        s, e = int(starts[x]), int(ends[x])
+        if e <= s:
+            continue
+        # After the flip, subcarrier sc is row num_sc - 1 - sc.
+        expected = np.isneginf(amp[s:e]).all(axis=0)[::-1]
+        np.testing.assert_array_equal(np.isneginf(grid[:, x]), expected)
+        checked += int(expected.any())
+    assert checked > 0, "no column carried -inf"
 
 
 # ----------------------------------------------------------------------- #
@@ -290,18 +267,22 @@ def test_neg_inf_preserved(index: FrameIndex) -> None:
 # ----------------------------------------------------------------------- #
 
 
-def test_row_zero_is_highest_subcarrier(index: FrameIndex) -> None:
+def test_row_zero_is_highest_subcarrier(index: MTKIndex, mtk_capture: Path) -> None:
     """Row 0 of the grid corresponds to the highest subcarrier index."""
     t0 = float(index.times[5])
-    t1 = float(index.times[5]) + 1e-9  # exactly one frame
-    grid, _ = compute_tile(CAPTURE, t0, t1, 1, "amplitude")
+    t1 = float(index.times[5]) + 1e-9  # the column holding frame 5
+    grid, meta = compute_tile(mtk_capture, t0, t1, 1, "amplitude")
+    assert grid.shape[1] == 1
 
-    amp, _, _, _ = decode_frames(CAPTURE, index, np.array([5]))
+    edges, _ = _lattice(grid, meta)
+    ids = np.flatnonzero((index.times >= edges[0]) & (index.times < edges[1]))
+    amp, _, _, _ = decode_frames(mtk_capture, index, ids)
+    column = amp.max(axis=0)
 
-    # Row 0 should be subcarrier num_sc - 1 (highest).
-    np.testing.assert_allclose(grid[0, 0], amp[0, -1], rtol=1e-5)
-    # Last row should be subcarrier 0 (lowest).
-    np.testing.assert_allclose(grid[-1, 0], amp[0, 0], rtol=1e-5)
+    # Row 0 is subcarrier num_sc - 1 (highest), the last row subcarrier 0. The
+    # band is not symmetric, so only the flipped order matches.
+    np.testing.assert_allclose(grid[:, 0], column[::-1], rtol=1e-5)
+    assert not np.allclose(grid[:, 0], column, rtol=1e-5, equal_nan=True)
 
 
 # ----------------------------------------------------------------------- #
@@ -309,7 +290,7 @@ def test_row_zero_is_highest_subcarrier(index: FrameIndex) -> None:
 # ----------------------------------------------------------------------- #
 
 
-def test_sampled_range_respects_budget(index: FrameIndex, monkeypatch) -> None:
+def test_sampled_range_respects_budget(index: MTKIndex, monkeypatch, mtk_capture: Path) -> None:
     """A range with more frames than the budget returns exact=False,
     decodes no more than the budget, and still returns a full-width tile."""
     monkeypatch.setattr("backend.tiles.CHUNK_FRAME_BUDGET", 100)
@@ -317,7 +298,7 @@ def test_sampled_range_respects_budget(index: FrameIndex, monkeypatch) -> None:
 
     t0, t1 = _full_range(index)
     width = 800
-    grid, meta = compute_tile(CAPTURE, t0, t1, width, "amplitude")
+    grid, meta = compute_tile(mtk_capture, t0, t1, width, "amplitude")
 
     # The budget is per chunk now, so the tile's own ceiling is the budget
     # times the chunks it spans.
@@ -341,11 +322,11 @@ def test_sampled_range_respects_budget(index: FrameIndex, monkeypatch) -> None:
 # ----------------------------------------------------------------------- #
 
 
-def test_narrow_range_is_exact(index: FrameIndex) -> None:
+def test_narrow_range_is_exact(index: MTKIndex, mtk_capture: Path) -> None:
     """A range that fits within the budget returns exact=True."""
     t0 = float(index.times[10])
     t1 = float(index.times[50])
-    grid, meta = compute_tile(CAPTURE, t0, t1, 400, "amplitude")
+    grid, meta = compute_tile(mtk_capture, t0, t1, 400, "amplitude")
 
     assert meta["exact"] is True
     assert meta["total_in_range"] <= CHUNK_FRAME_BUDGET
@@ -361,17 +342,17 @@ def test_narrow_range_is_exact(index: FrameIndex) -> None:
 # ----------------------------------------------------------------------- #
 
 
-def test_block_cache_identical_bytes(index: FrameIndex) -> None:
+def test_block_cache_identical_bytes(index: MTKIndex, mtk_capture: Path) -> None:
     """A repeat request returns identical bytes from the block cache."""
     t0 = float(index.times[0])
     t1 = float(index.times[200])
     width = 300
 
-    grid1, _ = compute_tile(CAPTURE, t0, t1, width, "amplitude")
+    grid1, _ = compute_tile(mtk_capture, t0, t1, width, "amplitude")
     bytes1 = grid1.tobytes()
     decoded_after_first = _block_cache.frames_decoded
 
-    grid2, _ = compute_tile(CAPTURE, t0, t1, width, "amplitude")
+    grid2, _ = compute_tile(mtk_capture, t0, t1, width, "amplitude")
     bytes2 = grid2.tobytes()
     decoded_after_second = _block_cache.frames_decoded
 
@@ -380,20 +361,20 @@ def test_block_cache_identical_bytes(index: FrameIndex) -> None:
     assert decoded_after_second == decoded_after_first
 
 
-def test_block_cache_overlapping_decodes_fewer(index: FrameIndex) -> None:
+def test_block_cache_overlapping_decodes_fewer(index: MTKIndex, mtk_capture: Path) -> None:
     """A second request for an overlapping range decodes fewer frames."""
     t0_a = float(index.times[0])
     t1_a = float(index.times[400])
     width = 500
 
-    compute_tile(CAPTURE, t0_a, t1_a, width, "amplitude")
+    compute_tile(mtk_capture, t0_a, t1_a, width, "amplitude")
     decoded_after_first = _block_cache.frames_decoded
     assert decoded_after_first > 0
 
     # Overlapping range: shares the same block(s) as the first.
     t0_b = float(index.times[200])
     t1_b = float(index.times[600])
-    compute_tile(CAPTURE, t0_b, t1_b, width, "amplitude")
+    compute_tile(mtk_capture, t0_b, t1_b, width, "amplitude")
     decoded_after_second = _block_cache.frames_decoded
 
     # The second request should have decoded fewer frames (blocks cached).
@@ -405,71 +386,56 @@ def test_block_cache_overlapping_decodes_fewer(index: FrameIndex) -> None:
 # ----------------------------------------------------------------------- #
 
 
-def test_truncation_invalidates_cache(index: FrameIndex, raw: bytes) -> None:
+def test_truncation_invalidates_cache(tmp_path: Path) -> None:
     """Truncating a file invalidates cached blocks rather than serving stale data."""
-    boundaries = []
-    pos = 0
-    while pos + 272 <= len(raw):
-        csi_length = struct.unpack("I", raw[pos : pos + 4])[0]
-        boundaries.append(pos)
-        pos += 272 + csi_length
-        if pos > len(raw):
-            break
+    groups = frame_groups(board_like_times_ms(100))
 
-    with tempfile.NamedTemporaryFile(suffix=".dat", delete=False) as f:
-        target = Path(f.name)
-    try:
-        # Write full capture, request a tile (caches blocks).
-        target.write_bytes(raw)
-        full_idx = FrameIndex(target)
-        t0 = float(full_idx.times[0])
-        t1 = float(full_idx.times[100])
-        grid_full, _ = compute_tile(target, t0, t1, 100, "amplitude")
+    # Write full capture, request a tile (caches blocks).
+    target = tmp_path / "truncated.bin"
+    target.write_bytes(b"".join(groups))
+    full_idx = MTKIndex(target)
+    t0 = float(full_idx.times[0])
+    t1 = float(full_idx.times[100])
+    grid_full, _ = compute_tile(target, t0, t1, 100, "amplitude")
 
-        # Truncate to 5 frames.
-        target.write_bytes(raw[: boundaries[5]])
-        grid_trunc, meta = compute_tile(target, t0, t1, 100, "amplitude")
+    # Truncate to 5 frames.
+    target.write_bytes(b"".join(groups[:5]))
+    grid_trunc, meta = compute_tile(target, t0, t1, 100, "amplitude")
 
-        # The truncated tile must reflect the truncated file, not the cache.
-        trunc_idx = FrameIndex(target)
-        assert meta["total_in_range"] <= 5
-        assert trunc_idx.count <= 5
+    # The truncated tile must reflect the truncated file, not the cache.
+    trunc_idx = MTKIndex(target)
+    assert meta["total_in_range"] <= 5
+    assert trunc_idx.count <= 5
 
-        # Decode the truncated file independently for comparison.
-        trunc_ids = np.arange(trunc_idx.count)
-        if len(trunc_ids) > 0:
-            amp_trunc, _, _, _ = decode_frames(target, trunc_idx, trunc_ids)
-            # The grid should not equal the full-capture grid.
-            assert not np.array_equal(
-                np.isfinite(grid_trunc), np.isfinite(grid_full)
-            ) or not np.allclose(
-                grid_trunc[np.isfinite(grid_trunc)],
-                grid_full[np.isfinite(grid_trunc)],
-                rtol=1e-5, equal_nan=True,
-            )
-    finally:
-        target.unlink(missing_ok=True)
+    # The grid should not equal the full-capture grid.
+    assert not np.array_equal(
+        np.isfinite(grid_trunc), np.isfinite(grid_full)
+    ) or not np.allclose(
+        grid_trunc[np.isfinite(grid_trunc)],
+        grid_full[np.isfinite(grid_trunc)],
+        rtol=1e-5, equal_nan=True,
+    )
 
 
 # ----------------------------------------------------------------------- #
-#  10. /api/meta parity with load_capture                                 #
+#  10. /api/meta parity with the index                                   #
 # ----------------------------------------------------------------------- #
 
 
-def test_meta_matches_load_capture(index: FrameIndex, reference) -> None:
-    """/api/meta reports the same total_frames and num_subcarriers as load_capture."""
+def test_meta_matches_the_index(index: MTKIndex, mtk_capture: Path) -> None:
+    """/api/meta reports the index's frame count, subcarriers and bandwidth."""
     from fastapi.testclient import TestClient
     from backend.app import app
 
     client = TestClient(app)
-    resp = client.get("/api/meta", params={"path": str(CAPTURE)})
+    resp = client.get("/api/meta", params={"path": str(mtk_capture)})
     assert resp.status_code == 200
 
     body = resp.json()
-    assert body["total_frames"] == len(reference)
-    assert body["num_subcarriers"] == reference.num_subcarriers
-    assert body["filename"] == CAPTURE.name
-    assert body["bandwidth"] == reference.bandwidth
+    assert body["total_frames"] == index.count == 1101
+    assert body["num_subcarriers"] == index.num_subcarriers
+    assert body["filename"] == mtk_capture.name
+    assert body["bandwidth"] == index.bandwidth
 
 
 # ----------------------------------------------------------------------- #
@@ -477,7 +443,7 @@ def test_meta_matches_load_capture(index: FrameIndex, reference) -> None:
 # ----------------------------------------------------------------------- #
 
 
-def test_tile_endpoint_content_type_and_body(index: FrameIndex) -> None:
+def test_tile_endpoint_content_type_and_body(index: MTKIndex, mtk_capture: Path) -> None:
     """Correct Content-Type, body length = width * height * 4, headers parseable."""
     from fastapi.testclient import TestClient
     from backend.app import app
@@ -488,7 +454,7 @@ def test_tile_endpoint_content_type_and_body(index: FrameIndex) -> None:
     t1 = float(index.times[-1]) + 1e-9
 
     resp = client.get("/api/tile", params={
-        "path": str(CAPTURE),
+        "path": str(mtk_capture),
         "t0": t0,
         "t1": t1,
         "width": width,
@@ -519,7 +485,7 @@ def test_tile_endpoint_content_type_and_body(index: FrameIndex) -> None:
     assert arr.shape == (height, w)
 
 
-def test_tile_endpoint_phase_metric(index: FrameIndex) -> None:
+def test_tile_endpoint_phase_metric(index: MTKIndex, mtk_capture: Path) -> None:
     """The /api/tile endpoint also serves phase tiles."""
     from fastapi.testclient import TestClient
     from backend.app import app
@@ -529,7 +495,7 @@ def test_tile_endpoint_phase_metric(index: FrameIndex) -> None:
     t1 = float(index.times[50])
 
     resp = client.get("/api/tile", params={
-        "path": str(CAPTURE),
+        "path": str(mtk_capture),
         "t0": t0, "t1": t1, "width": 200, "metric": "phase",
     })
     assert resp.status_code == 200
@@ -540,14 +506,14 @@ def test_tile_endpoint_phase_metric(index: FrameIndex) -> None:
     assert len(resp.content) == w * height * 4
 
 
-def test_tile_endpoint_invalid_metric(index: FrameIndex) -> None:
+def test_tile_endpoint_invalid_metric(index: MTKIndex, mtk_capture: Path) -> None:
     """An invalid metric returns 400."""
     from fastapi.testclient import TestClient
     from backend.app import app
 
     client = TestClient(app)
     resp = client.get("/api/tile", params={
-        "path": str(CAPTURE),
+        "path": str(mtk_capture),
         "t0": 0.0, "t1": 1.0, "width": 100, "metric": "bogus",
     })
     assert resp.status_code == 400
@@ -570,7 +536,7 @@ def test_tile_endpoint_not_found() -> None:
 
     client = TestClient(app)
     resp = client.get("/api/tile", params={
-        "path": "/nonexistent/file.dat",
+        "path": "/nonexistent/file.bin",
         "t0": 0.0, "t1": 1.0, "width": 100, "metric": "amplitude",
     })
     assert resp.status_code == 404
@@ -581,7 +547,7 @@ def test_tile_endpoint_not_found() -> None:
 # ----------------------------------------------------------------------- #
 
 
-def test_frame_at_t1_is_in_range(index: FrameIndex) -> None:
+def test_frame_at_t1_is_in_range(index: MTKIndex, mtk_capture: Path) -> None:
     """t1 == times[-1] includes the final frame, not everything before it.
 
     /api/meta reports times[-1] as t_max, so this is the range a client sends
@@ -590,11 +556,11 @@ def test_frame_at_t1_is_in_range(index: FrameIndex) -> None:
     exists to show.
     """
     t0, t1 = _full_range(index)
-    _, meta = compute_tile(CAPTURE, t0, t1, index.count, "amplitude")
+    _, meta = compute_tile(mtk_capture, t0, t1, index.count, "amplitude")
     assert meta["total_in_range"] == index.count
 
 
-def test_final_frame_reaches_the_last_column(index: FrameIndex) -> None:
+def test_final_frame_reaches_the_last_column(index: MTKIndex, mtk_capture: Path) -> None:
     """The final frame contributes to the last column at any tile width.
 
     Selecting the frame is not enough: the per-column bucketing has its own
@@ -603,39 +569,44 @@ def test_final_frame_reaches_the_last_column(index: FrameIndex) -> None:
     everywhere, and equals it exactly where the frame is the maximum.
     """
     t0, t1 = _full_range(index)
-    amp, _, _, _ = decode_frames(CAPTURE, index, np.arange(index.count))
+    amp, _, _, _ = decode_frames(mtk_capture, index, np.arange(index.count))
     final = amp[-1]
 
+    # The guard band is NaN in every frame, so it is NaN in every column too.
+    carried = np.isfinite(final)
     for width in (index.count, 800, 137, 1):
-        grid, _ = compute_tile(CAPTURE, t0, t1, width, "amplitude")
+        grid, _ = compute_tile(mtk_capture, t0, t1, width, "amplitude")
         # grid row 0 is the highest subcarrier; flip back to source order.
         column = grid[:, -1][::-1]
-        assert np.all(column >= final), f"final frame missing from last column at width={width}"
+        assert np.all(column[carried] >= final[carried]), (
+            f"final frame missing from last column at width={width}"
+        )
 
     # At one column per frame the last column holds exactly the last two
     # frames, so the max-hold is checkable against a closed-form expectation.
-    grid, _ = compute_tile(CAPTURE, t0, t1, index.count, "amplitude")
+    grid, _ = compute_tile(mtk_capture, t0, t1, index.count, "amplitude")
     np.testing.assert_allclose(grid[:, -1][::-1], amp[-2:].max(axis=0), rtol=1e-6)
 
 
-def test_frame_at_t0_is_in_range(index: FrameIndex) -> None:
+def test_frame_at_t0_is_in_range(index: MTKIndex, mtk_capture: Path) -> None:
     """The left edge is closed too -- the first frame is not dropped."""
     t0, t1 = _full_range(index)
-    amp, _, _, _ = decode_frames(CAPTURE, index, np.arange(index.count))
-    grid, _ = compute_tile(CAPTURE, t0, t1, index.count, "amplitude")
-    assert np.all(grid[:, 0][::-1] >= amp[0])
+    amp, _, _, _ = decode_frames(mtk_capture, index, np.arange(index.count))
+    grid, _ = compute_tile(mtk_capture, t0, t1, index.count, "amplitude")
+    carried = np.isfinite(amp[0])
+    assert np.all(grid[:, 0][::-1][carried] >= amp[0][carried])
 
 
-def test_string_path_is_accepted(index: FrameIndex) -> None:
+def test_string_path_is_accepted(index: MTKIndex, mtk_capture: Path) -> None:
     """compute_tile coerces its path, and does not fork the index cache.
 
     The endpoint always passes a Path, but nothing in the signature enforces
     it, and a str would otherwise raise AttributeError on .stat() deep inside
-    the decode -- and key a second, redundant FrameIndex in the cache.
+    the decode -- and key a second, redundant index in the cache.
     """
     t0, t1 = _full_range(index)
-    from_path, _ = compute_tile(CAPTURE, t0, t1, 64, "amplitude")
-    from_str, _ = compute_tile(str(CAPTURE), t0, t1, 64, "amplitude")
+    from_path, _ = compute_tile(mtk_capture, t0, t1, 64, "amplitude")
+    from_str, _ = compute_tile(str(mtk_capture), t0, t1, 64, "amplitude")
     _assert_grids_equal(from_str, from_path)
 
 
@@ -644,7 +615,7 @@ def test_string_path_is_accepted(index: FrameIndex) -> None:
 # ----------------------------------------------------------------------- #
 
 
-def test_tile_percentile_bounds_do_not_move_with_width(index: FrameIndex) -> None:
+def test_tile_percentile_bounds_do_not_move_with_width(index: MTKIndex, mtk_capture: Path) -> None:
     """p_low/p_high are the 1st/99th percentile of the decoded frames.
 
     They are measured on the frames, not on the returned grid, so they do not
@@ -655,8 +626,8 @@ def test_tile_percentile_bounds_do_not_move_with_width(index: FrameIndex) -> Non
     Two laptops on the same capture must lock to the same scale.
     """
     t0, t1 = _full_range(index)
-    _, narrow = compute_tile(CAPTURE, t0, t1, 200, "amplitude")
-    _, wide = compute_tile(CAPTURE, t0, t1, 1600, "amplitude")
+    _, narrow = compute_tile(mtk_capture, t0, t1, 200, "amplitude")
+    _, wide = compute_tile(mtk_capture, t0, t1, 1600, "amplitude")
 
     for meta in (narrow, wide):
         # -inf from db(0) is excluded by the finite mask, not clamped in.
@@ -668,23 +639,24 @@ def test_tile_percentile_bounds_do_not_move_with_width(index: FrameIndex) -> Non
         assert narrow[key] == pytest.approx(wide[key], rel=1e-6), key
 
 
-def test_tile_percentile_excludes_neg_inf(index: FrameIndex) -> None:
+def test_tile_percentile_excludes_neg_inf(index: MTKIndex, mtk_capture: Path) -> None:
     """-inf from db(0) is excluded from the percentile, not clamped into it.
 
     If -inf were included, p_low would be -inf and the robust scale would be
     no better than the raw min. The finite mask excludes both NaN and -inf;
-    the percentile is computed over that subset only.
+    the percentile is computed over that subset only. Uninterpolated, the
+    structural nulls are -inf, so the grid carries some.
     """
     t0, t1 = _full_range(index)
-    grid, meta = compute_tile(CAPTURE, t0, t1, 200, "amplitude")
+    grid, meta = compute_tile(mtk_capture, t0, t1, 200, "amplitude", interpolate=False)
 
-    if np.any(np.isneginf(grid)):
-        # p_low must be finite — -inf was excluded from the computation.
-        assert np.isfinite(meta["p_low"]), "p_low is -inf: -inf was not excluded"
-        assert np.isfinite(meta["p_high"]), "p_high is -inf: -inf was not excluded"
+    assert np.any(np.isneginf(grid)), "fixture no longer has a structural null"
+    # p_low must be finite — -inf was excluded from the computation.
+    assert np.isfinite(meta["p_low"]), "p_low is -inf: -inf was not excluded"
+    assert np.isfinite(meta["p_high"]), "p_high is -inf: -inf was not excluded"
 
 
-def test_tile_endpoint_percentile_headers(index: FrameIndex) -> None:
+def test_tile_endpoint_percentile_headers(index: MTKIndex, mtk_capture: Path) -> None:
     """X-Tile-PLow/X-Tile-PHigh headers are present and parseable."""
     from fastapi.testclient import TestClient
     from backend.app import app
@@ -693,7 +665,7 @@ def test_tile_endpoint_percentile_headers(index: FrameIndex) -> None:
     t0 = float(index.times[0])
     t1 = float(index.times[-1])
     resp = client.get("/api/tile", params={
-        "path": str(CAPTURE),
+        "path": str(mtk_capture),
         "t0": t0, "t1": t1, "width": 200, "metric": "amplitude",
     })
     assert resp.status_code == 200
@@ -707,7 +679,7 @@ def test_tile_endpoint_percentile_headers(index: FrameIndex) -> None:
 # ----------------------------------------------------------------------- #
 
 
-def test_tile_width_capped_at_frame_count(index: FrameIndex) -> None:
+def test_tile_width_capped_at_frame_count(index: MTKIndex, mtk_capture: Path) -> None:
     """Resolution is capped at the capture's own frame spacing.
 
     A full-extent request for more columns than packets must not come back
@@ -720,7 +692,7 @@ def test_tile_width_capped_at_frame_count(index: FrameIndex) -> None:
     t0, t1 = _full_range(index)
     total = index.count
 
-    grid, meta = compute_tile(CAPTURE, t0, t1, total + 100, "amplitude")
+    grid, meta = compute_tile(mtk_capture, t0, t1, total + 100, "amplitude")
     assert meta["total_in_range"] == total
     assert grid.shape[1] <= total + 100
     assert meta["dt"] >= np.median(np.diff(index.times)) / 2
@@ -728,12 +700,12 @@ def test_tile_width_capped_at_frame_count(index: FrameIndex) -> None:
     # A request for fewer columns than frames gets a coarser level, never a
     # finer one than it asked for.
     narrow = max(1, total - 100)
-    grid2, meta2 = compute_tile(CAPTURE, t0, t1, narrow, "amplitude")
+    grid2, meta2 = compute_tile(mtk_capture, t0, t1, narrow, "amplitude")
     assert grid2.shape[1] <= narrow
     assert meta2["dt"] >= meta["dt"]
 
 
-def test_tile_width_capped_at_one_for_empty_range(index: FrameIndex) -> None:
+def test_tile_width_capped_at_one_for_empty_range(index: MTKIndex, mtk_capture: Path) -> None:
     """An empty range caps width at 1, not 0.
 
     'Do not cap below 1' — a 0-wide tile would be a degenerate buffer the
@@ -741,7 +713,7 @@ def test_tile_width_capped_at_one_for_empty_range(index: FrameIndex) -> None:
     """
     t0 = float(index.times[-1]) + 1.0
     t1 = t0 + 1.0
-    grid, meta = compute_tile(CAPTURE, t0, t1, 400, "amplitude")
+    grid, meta = compute_tile(mtk_capture, t0, t1, 400, "amplitude")
     assert grid.shape[0] == index.num_subcarriers
     assert grid.shape[1] >= 1
     assert meta["total_in_range"] == 0
@@ -749,55 +721,27 @@ def test_tile_width_capped_at_one_for_empty_range(index: FrameIndex) -> None:
 
 
 # ----------------------------------------------------------------------- #
-#  Fixture: raw bytes for truncation test                                 #
-# ----------------------------------------------------------------------- #
-
-
-@pytest.fixture(scope="module")
-def raw() -> bytes:
-    return CAPTURE.read_bytes()
-
-
-# ----------------------------------------------------------------------- #
 #  14. Sampling-gap fill: empty columns borrow nearest frame             #
 # ----------------------------------------------------------------------- #
 
 
-@pytest.fixture(scope="module")
-def template_frame(raw: bytes) -> bytes:
-    """One frame's bytes from the real capture, as a template for synthetic captures."""
-    csi_length = struct.unpack("I", raw[:4])[0]
-    return raw[: HEADER_BYTES + csi_length]
+def _write_synthetic_capture(path: Path, frame_deltas: list[float]) -> None:
+    """Write a synthetic capture with the given inter-frame intervals.
 
-
-def _write_synthetic_capture(
-    path: Path, frame_deltas: list[float], template: bytes
-) -> None:
-    """Write a synthetic .dat file with the given inter-frame intervals.
-
-    Reuses the real capture's frame bytes as a template (valid csi_length,
-    num_sc, rate_flags, etc.) and rewrites only the ftm/mu clock fields to
-    produce the requested timing.  The first frame is at t=0.0;
-    *frame_deltas[i]* is the interval between frame i and frame i+1.
+    Every frame carries the same two-stream band, so a value interpolated
+    between two of them is that band again; only the timing differs. The
+    first frame is at t=0.0; *frame_deltas[i]* is the interval between frame i
+    and frame i+1, rounded to the board clock's 1 ms.
     """
-    n = len(frame_deltas) + 1
-    ftm = 0
-    mu = 0
-    frames: list[bytes] = []
-    for i in range(n):
-        frame = bytearray(template)
-        struct.pack_into("<I", frame, 8, ftm)   # ftm_clock at offset 8
-        struct.pack_into("<I", frame, 88, mu)   # mu_clock at offset 88
-        frames.append(bytes(frame))
-        if i < len(frame_deltas):
-            dt = frame_deltas[i]
-            ftm = (ftm + int(round(dt * 1e9 / TICK_RESOLUTION))) % (MAX_TICK + 1)
-            mu = (mu + int(round(dt * 1e6))) % (MAX_TICK + 1)
-    path.write_bytes(b"".join(frames))
+    times_ms = np.concatenate([[0.0], np.cumsum(frame_deltas)]) * 1000.0
+    cells = {(0, RPI_PLANE): band(seed=1), (1, RPI_PLANE): band(seed=2)}
+    path.write_bytes(b"".join(
+        group_records(g + 1, cells, ts=1000 + int(round(t))) for g, t in enumerate(times_ms)
+    ))
 
 
 def test_fill_closes_uniform_sampling_gaps(
-    tmp_path: Path, template_frame: bytes
+    tmp_path: Path,
 ) -> None:
     """A capture whose burst cadence leaves sampling gaps (intervals wider
     than one column) is filled: no column is all-NaN, filled_columns > 0."""
@@ -810,9 +754,9 @@ def test_fill_closes_uniform_sampling_gaps(
             deltas.append(0.199)    # inter-burst
     # 19 deltas → 20 frames.
 
-    path = tmp_path / "burst.dat"
-    _write_synthetic_capture(path, deltas, template_frame)
-    idx = FrameIndex(path)
+    path = tmp_path / "burst.bin"
+    _write_synthetic_capture(path, deltas)
+    idx = MTKIndex(path)
 
     t0 = float(idx.times[0])
     t1 = float(idx.times[-1])
@@ -826,7 +770,7 @@ def test_fill_closes_uniform_sampling_gaps(
 
 
 def test_fill_preserves_genuine_dropout(
-    tmp_path: Path, template_frame: bytes
+    tmp_path: Path,
 ) -> None:
     """A genuine multi-second dropout stays NaN: the gap is far wider than the
     self-tuned gap_limit, so columns inside it are not filled."""
@@ -842,9 +786,9 @@ def test_fill_preserves_genuine_dropout(
         deltas.append(normal)
     # 41 deltas → 42 frames.
 
-    path = tmp_path / "dropout.dat"
-    _write_synthetic_capture(path, deltas, template_frame)
-    idx = FrameIndex(path)
+    path = tmp_path / "dropout.bin"
+    _write_synthetic_capture(path, deltas)
+    idx = MTKIndex(path)
 
     t0 = float(idx.times[0])
     t1 = float(idx.times[-1])
@@ -887,7 +831,7 @@ def test_fill_preserves_genuine_dropout(
 
 
 def test_filled_column_carries_nearest_frame(
-    tmp_path: Path, template_frame: bytes
+    tmp_path: Path,
 ) -> None:
     """A filled column carries the nearest decoded frame's values exactly."""
     # Same bimodal burst pattern as test_fill_closes_uniform_sampling_gaps.
@@ -897,9 +841,9 @@ def test_filled_column_carries_nearest_frame(
         if i < 9:
             deltas.append(0.199)
 
-    path = tmp_path / "burst_exact.dat"
-    _write_synthetic_capture(path, deltas, template_frame)
-    idx = FrameIndex(path)
+    path = tmp_path / "burst_exact.bin"
+    _write_synthetic_capture(path, deltas)
+    idx = MTKIndex(path)
 
     t0 = float(idx.times[0])
     t1 = float(idx.times[-1])
@@ -929,16 +873,16 @@ def test_filled_column_carries_nearest_frame(
 
 
 def test_filled_columns_zero_when_no_gaps(
-    tmp_path: Path, template_frame: bytes
+    tmp_path: Path,
 ) -> None:
     """When every column already has a frame, filled_columns == 0."""
     # Uniform 0.2 s cadence, 11 frames, width = 11.  Column width ≈ 0.182 s,
     # so each frame lands in its own column — no sampling gaps to fill.
     n = 11
     deltas = [0.2] * (n - 1)
-    path = tmp_path / "uniform.dat"
-    _write_synthetic_capture(path, deltas, template_frame)
-    idx = FrameIndex(path)
+    path = tmp_path / "uniform.bin"
+    _write_synthetic_capture(path, deltas)
+    idx = MTKIndex(path)
 
     t0 = float(idx.times[0])
     t1 = float(idx.times[-1])
@@ -948,19 +892,19 @@ def test_filled_columns_zero_when_no_gaps(
     assert not np.any(np.all(np.isnan(grid), axis=0))
 
 
-def test_fill_handles_zero_and_one_decoded(index: FrameIndex) -> None:
+def test_fill_handles_zero_and_one_decoded(index: MTKIndex, mtk_capture: Path) -> None:
     """n_decoded == 0 and n_decoded == 1 do not crash; filled_columns == 0."""
     # n_decoded == 0: range entirely outside the capture.
     t0 = float(index.times[-1]) + 1.0
     t1 = t0 + 1.0
-    grid0, meta0 = compute_tile(CAPTURE, t0, t1, 10, "amplitude")
+    grid0, meta0 = compute_tile(mtk_capture, t0, t1, 10, "amplitude")
     assert meta0["filled_columns"] == 0
     assert np.all(np.isnan(grid0))
 
     # n_decoded == 1: a tiny range around a single frame.  Width is capped at 1.
     t0 = float(index.times[5])
     t1 = float(index.times[5]) + 1e-9
-    grid1, meta1 = compute_tile(CAPTURE, t0, t1, 10, "amplitude")
+    grid1, meta1 = compute_tile(mtk_capture, t0, t1, 10, "amplitude")
     assert meta1["filled_columns"] == 0
     assert grid1.shape == (index.num_subcarriers, 1)
     assert not np.all(np.isnan(grid1))
@@ -972,15 +916,16 @@ def test_fill_handles_zero_and_one_decoded(index: FrameIndex) -> None:
 # ----------------------------------------------------------------------- #
 
 
-def test_derived_metrics_are_served(index: FrameIndex) -> None:
-    """Every derived metric produces a grid of the same shape as its base."""
-    from backend.tiles import DERIVED_METRICS
+def test_derived_metrics_are_served(index: MTKIndex, mtk_capture: Path) -> None:
+    """Every derived metric produces a grid with its base's columns, and its
+    base's rows unless its rows are something else (``metric_rows``)."""
+    from backend.tiles import DERIVED_METRICS, metric_rows
 
     t0, t1 = float(index.times[0]), float(index.times[0]) + 1.0
     for metric, spec in DERIVED_METRICS.items():
-        grid, _ = compute_tile(CAPTURE, t0, t1, 64, metric)
-        base_grid, _ = compute_tile(CAPTURE, t0, t1, 64, spec.bases[0])
-        assert grid.shape == base_grid.shape, metric
+        grid, _ = compute_tile(mtk_capture, t0, t1, 64, metric)
+        base_grid, _ = compute_tile(mtk_capture, t0, t1, 64, spec.bases[0])
+        assert grid.shape == (metric_rows(metric, index), base_grid.shape[1]), metric
         if spec.preserves_coverage:
             # Same cells have data; the transform must not create or
             # destroy coverage, only change the values inside it.
@@ -994,33 +939,33 @@ def test_derived_metrics_are_served(index: FrameIndex) -> None:
             assert np.array_equal(base_has_data, grid_has_data), metric
 
 
-def test_derived_metric_reuses_the_base_block_decode(index: FrameIndex) -> None:
+def test_derived_metric_reuses_the_base_block_decode(index: MTKIndex, mtk_capture: Path) -> None:
     """Asking for a derived metric after its base decodes no extra frames."""
     reset_tile_caches()
     t0, t1 = float(index.times[0]), float(index.times[0]) + 1.0
 
-    compute_tile(CAPTURE, t0, t1, 64, "csi_ratio_phase")
+    compute_tile(mtk_capture, t0, t1, 64, "csi_ratio_phase")
     after_base = _block_cache.frames_decoded
     assert after_base > 0
 
-    compute_tile(CAPTURE, t0, t1, 64, "csi_ratio_phase_time_unwrapped")
+    compute_tile(mtk_capture, t0, t1, 64, "csi_ratio_phase_time_unwrapped")
     assert _block_cache.frames_decoded == after_base
 
 
-def test_derived_metric_is_not_computed_until_requested(index: FrameIndex) -> None:
+def test_derived_metric_is_not_computed_until_requested(index: MTKIndex, mtk_capture: Path) -> None:
     """A block decode must not populate derived entries nobody asked for."""
     from backend.tiles import DERIVED_METRICS
 
     reset_tile_caches()
     t0, t1 = float(index.times[0]), float(index.times[0]) + 1.0
-    compute_tile(CAPTURE, t0, t1, 64, "csi_ratio_phase")
+    compute_tile(mtk_capture, t0, t1, 64, "csi_ratio_phase")
 
     keys = {k[1] for k in _block_cache._entries}
     assert "csi_ratio_phase" in keys
     assert keys.isdisjoint(DERIVED_METRICS)
 
 
-def test_tile_endpoint_serves_derived_metrics(index: FrameIndex) -> None:
+def test_tile_endpoint_serves_derived_metrics(index: MTKIndex, mtk_capture: Path) -> None:
     """/api/tile accepts the new metric names and returns a float32 grid."""
     from fastapi.testclient import TestClient
     from backend.app import app
@@ -1029,7 +974,7 @@ def test_tile_endpoint_serves_derived_metrics(index: FrameIndex) -> None:
     client = TestClient(app)
     for metric in DERIVED_METRICS:
         resp = client.get("/api/tile", params={
-            "path": str(CAPTURE),
+            "path": str(mtk_capture),
             "t0": float(index.times[0]), "t1": float(index.times[0]) + 1.0,
             "width": 32, "metric": metric,
         })
@@ -1136,27 +1081,27 @@ def test_time_gap_at_the_edge_falls_back_to_the_nearest_frame() -> None:
 # ----------------------------------------------------------------------- #
 
 
-def test_interpolate_toggle_changes_the_grid(index: FrameIndex) -> None:
+def test_interpolate_toggle_changes_the_grid(index: MTKIndex, mtk_capture: Path) -> None:
     """The flag must actually reach the decode, not just be accepted."""
     t0, t1 = float(index.times[0]), float(index.times[0]) + 5.0
     reset_tile_caches()
-    on, _ = compute_tile(CAPTURE, t0, t1, 32, "amplitude", interpolate=True)
+    on, _ = compute_tile(mtk_capture, t0, t1, 32, "amplitude", interpolate=True)
     reset_tile_caches()
-    off, _ = compute_tile(CAPTURE, t0, t1, 32, "amplitude", interpolate=False)
+    off, _ = compute_tile(mtk_capture, t0, t1, 32, "amplitude", interpolate=False)
     assert not np.allclose(
         np.nan_to_num(on, nan=-999.0), np.nan_to_num(off, nan=-999.0)
     )
 
 
-def test_interpolate_off_leaves_time_gaps_as_nan(index: FrameIndex) -> None:
+def test_interpolate_off_leaves_time_gaps_as_nan(index: MTKIndex, mtk_capture: Path) -> None:
     """Off must mean off on both axes: a sampling gap that gets linearly
     filled when interpolate=True must come back NaN when it is False."""
     t0, t1 = _full_range(index)
     width = index.count  # forces some columns empty, per test_full_range_*
     reset_tile_caches()
-    on, meta_on = compute_tile(CAPTURE, t0, t1, width, "amplitude", interpolate=True)
+    on, meta_on = compute_tile(mtk_capture, t0, t1, width, "amplitude", interpolate=True)
     reset_tile_caches()
-    off, meta_off = compute_tile(CAPTURE, t0, t1, width, "amplitude", interpolate=False)
+    off, meta_off = compute_tile(mtk_capture, t0, t1, width, "amplitude", interpolate=False)
 
     assert meta_on["filled_columns"] > 0
     assert meta_off["filled_columns"] == 0
@@ -1165,46 +1110,33 @@ def test_interpolate_off_leaves_time_gaps_as_nan(index: FrameIndex) -> None:
     assert filled_only.any(), "interpolate=True must fill columns interpolate=False leaves NaN"
 
 
-def test_interpolate_toggle_does_not_share_the_block_cache(index: FrameIndex) -> None:
+def test_interpolate_toggle_does_not_share_the_block_cache(index: MTKIndex, mtk_capture: Path) -> None:
     """Flipping the flag must decode fresh blocks, not serve the other
     setting's cached ones — the two would silently look identical."""
     t0, t1 = float(index.times[0]), float(index.times[0]) + 1.0
     reset_tile_caches()
 
-    compute_tile(CAPTURE, t0, t1, 32, "amplitude", interpolate=True)
+    compute_tile(mtk_capture, t0, t1, 32, "amplitude", interpolate=True)
     after_true = _block_cache.frames_decoded
     assert after_true > 0
 
-    compute_tile(CAPTURE, t0, t1, 32, "amplitude", interpolate=False)
+    compute_tile(mtk_capture, t0, t1, 32, "amplitude", interpolate=False)
     after_false = _block_cache.frames_decoded
     assert after_false > after_true, "the second call must decode, not hit cache"
 
     # Now both are warm: neither setting should decode anything further.
-    compute_tile(CAPTURE, t0, t1, 32, "amplitude", interpolate=True)
-    compute_tile(CAPTURE, t0, t1, 32, "amplitude", interpolate=False)
+    compute_tile(mtk_capture, t0, t1, 32, "amplitude", interpolate=True)
+    compute_tile(mtk_capture, t0, t1, 32, "amplitude", interpolate=False)
     assert _block_cache.frames_decoded == after_false
 
 
-def test_interpolate_toggle_does_not_share_the_reference_cache(
-    index: FrameIndex,
-) -> None:
-    reset_tile_caches()
-    size = CAPTURE.stat().st_size
-    mac = index.source_macs[0]
-
-    get_reference(CAPTURE, index, size, source_mac=mac, interpolate=True)
-    get_reference(CAPTURE, index, size, source_mac=mac, interpolate=False)
-    assert (str(CAPTURE), size, None, mac, True) in _ref_cache
-    assert (str(CAPTURE), size, None, mac, False) in _ref_cache
-
-
-def test_tile_endpoint_accepts_the_interpolate_param(index: FrameIndex) -> None:
+def test_tile_endpoint_accepts_the_interpolate_param(index: MTKIndex, mtk_capture: Path) -> None:
     from fastapi.testclient import TestClient
     from backend.app import app
 
     client = TestClient(app)
     params = {
-        "path": str(CAPTURE),
+        "path": str(mtk_capture),
         "t0": float(index.times[0]), "t1": float(index.times[0]) + 5.0,
         "width": 32, "metric": "amplitude",
     }
@@ -1212,213 +1144,6 @@ def test_tile_endpoint_accepts_the_interpolate_param(index: FrameIndex) -> None:
     off = client.get("/api/tile", params={**params, "interpolate": "false"})
     assert on.status_code == 200 and off.status_code == 200
     assert on.content != off.content
-
-
-# ----------------------------------------------------------------------- #
-#  Orientation reference wiring                                           #
-# ----------------------------------------------------------------------- #
-
-
-def test_needs_reference_follows_the_derivation_chain():
-    """Only the metrics that actually correct something ask for a reference."""
-    assert _needs_reference("csi_ratio_phase_corrected")
-    assert _needs_reference("csi_ratio_amplitude_corrected")
-    assert not _needs_reference("csi_cir")
-    assert not _needs_reference("amplitude")
-
-
-def test_the_time_unwrapped_ratio_is_built_on_the_raw_phase():
-    """It draws without a selected transmitter, because it corrects nothing.
-
-    MediaTek does not swap the rx streams, so the correction this metric used
-    to sit on bought nothing and cost a reference decode -- and a metric that
-    needs a reference cannot draw on an unfiltered capture at all.
-    """
-    from backend.tiles import DERIVED_METRICS
-
-    assert DERIVED_METRICS["csi_ratio_phase_time_unwrapped"].bases == ("csi_ratio_phase",)
-    assert not _needs_reference("csi_ratio_phase_time_unwrapped")
-
-
-def test_reference_is_built_once_per_capture_and_filter():
-    reset_tile_caches()
-    index = get_index(CAPTURE)
-    size = CAPTURE.stat().st_size
-    first = get_reference(CAPTURE, index, size)
-    second = get_reference(CAPTURE, index, size)
-    assert first is second or (first is None and second is None)
-
-    # A different filter is a different transmitter, so a different reference.
-    mac = index.source_macs[0]
-    other = get_reference(CAPTURE, index, size, source_mac=mac)
-    assert (str(CAPTURE), size, None, mac, True) in _ref_cache
-
-    reset_tile_caches()
-    assert not _ref_cache
-    assert other is None or other is not None  # only that the call succeeded
-
-
-def test_tiles_report_whether_they_were_anchored():
-    index = get_index(CAPTURE)
-    t0, t1 = float(index.times[0]), float(index.times[-1])
-
-    _, meta = compute_tile(CAPTURE, t0, t1, 64, "amplitude")
-    # A metric that needs no reference is trivially anchored.
-    assert meta["anchored"] is True
-
-    _, meta = compute_tile(CAPTURE, t0, t1, 64, "csi_ratio_phase_corrected")
-    assert isinstance(meta["anchored"], bool)
-
-
-def test_corrected_tiles_are_stable_across_pan_and_zoom():
-    """The regression, at the tile level: same frames, different views.
-
-    Two views of the same instant rarely pick the same frame for a column —
-    a wider view's column spans more frames — and raw wrapped phase differs
-    between frames anyway, so comparing columns naively measures the sampling
-    as much as the correction. The uncorrected metric settles it: where two
-    views agree on the raw column they resolved the same frame, and any
-    disagreement in the corrected column there is the correction's alone.
-    """
-    index = get_index(CAPTURE)
-    macs, counts = np.unique(np.asarray(index.source_macs), return_counts=True)
-    mac = str(macs[np.argmax(counts)])
-    times = np.asarray(index.times)[np.asarray(index.source_macs) == mac]
-    if len(times) < 100:
-        pytest.skip("too few frames from one transmitter to pan across")
-
-    lo, hi = len(times) // 4, len(times) // 2
-    t0, t1 = float(times[lo]), float(times[hi])
-    width = hi - lo
-    span = t1 - t0
-
-    def view(a, b, w):
-        raw, _ = compute_tile(CAPTURE, a, b, w, "csi_ratio_phase", source_mac=mac)
-        fix, meta = compute_tile(
-            CAPTURE, a, b, w, "csi_ratio_phase_corrected", source_mac=mac
-        )
-        return raw, fix, meta
-
-    base_raw, base_fix, base_meta = view(t0, t1, width)
-    if not base_meta["anchored"]:
-        pytest.skip("capture supports no absolute orientation")
-
-    compared = 0
-    for pad in (0.25, 0.5, 1.0):
-        a = max(float(times[0]), t0 - pad * span)
-        b = min(float(times[-1]), t1 + pad * span)
-        w = max(2, int(width * (b - a) / span))
-        raw, fix, _ = view(a, b, w)
-        s0 = int(round((t0 - a) / (b - a) * w))
-        e0 = int(round((t1 - a) / (b - a) * w))
-        if e0 - s0 < 2:
-            continue
-        picks = np.linspace(0, width - 1, e0 - s0).astype(int)
-
-        for k, col in enumerate(range(s0, e0)):
-            mine, theirs = base_raw[:, picks[k]], raw[:, col]
-            ok = np.isfinite(mine) & np.isfinite(theirs)
-            if ok.sum() < 8 or not np.allclose(mine[ok], theirs[ok], atol=1e-4):
-                continue  # different frames; nothing to say
-            d = np.angle(
-                np.exp(1j * (base_fix[:, picks[k]][ok] - fix[:, col][ok]))
-            )
-            compared += 1
-            # Same frame, so the correction must have reached the same verdict.
-            assert np.median(np.abs(d)) < 1e-3, (pad, col)
-
-    assert compared > 0, "no column resolved to the same frame in both views"
-
-
-def test_block_context_spans_the_neighbouring_blocks():
-    reset_tile_caches()
-    index = get_index(CAPTURE)
-    size = CAPTURE.stat().st_size
-    n_blocks = max(1, -(-index.count // BLOCK_SIZE))
-    if n_blocks < 2:
-        pytest.skip("capture is a single block")
-    got = _base_with_context(
-        CAPTURE, index, 1, "csi_ratio_phase", size, 32, 16, None
-    )
-    start, stop = BLOCK_SIZE, min(2 * BLOCK_SIZE, index.count)
-    assert len(got) == 32 + (stop - start) + 16
-
-
-def _assert_same_angle(a: np.ndarray, b: np.ndarray) -> None:
-    """Equal up to the branch cut.
-
-    The corrector re-wraps with ``angle(exp(i x))``, which sends exactly -pi
-    to +pi. It is the same angle and the same colour on a cyclic map, but a
-    raw comparison calls it a 2*pi miss.
-    """
-    ok = np.isfinite(a) & np.isfinite(b)
-    assert np.array_equal(np.isfinite(a), np.isfinite(b))
-    d = np.angle(np.exp(1j * (a[ok].astype(np.float64) - b[ok].astype(np.float64))))
-    np.testing.assert_allclose(d, 0.0, atol=1e-5)
-
-
-def test_no_reference_without_a_selected_transmitter():
-    """Correction is per transmitter, so `all` gets no reference at all."""
-    reset_tile_caches()
-    index = get_index(CAPTURE)
-    size = CAPTURE.stat().st_size
-    assert get_reference(CAPTURE, index, size) is None
-    assert get_reference(CAPTURE, index, size, source_mac="") is None
-    assert get_reference(CAPTURE, index, size, mimo=(2, 1)) is None
-    # Nothing was cached: there was nothing to build.
-    assert not _ref_cache
-
-
-def test_all_senders_leaves_the_ratio_exactly_as_decoded():
-    """On `all`, skip the correction rather than apply a near-no-op version.
-
-    Interleaved, _chain compares two different senders 86-93% of the time and
-    the confidence gate declines, so the correction achieves almost nothing —
-    but it still reported itself as done. Now the panel shows the raw ratio
-    and says so.
-    """
-    index = get_index(CAPTURE)
-    t0, t1 = float(index.times[0]), float(index.times[-1])
-
-    for corrected, raw in (
-        ("csi_ratio_phase_corrected", "csi_ratio_phase"),
-        ("csi_ratio_amplitude_corrected", "csi_ratio_amplitude"),
-    ):
-        fixed, meta = compute_tile(CAPTURE, t0, t1, 128, corrected)
-        plain, _ = compute_tile(CAPTURE, t0, t1, 128, raw)
-        assert meta["anchored"] is False, corrected
-        _assert_same_angle(fixed, plain)
-
-
-def test_a_selected_transmitter_is_corrected_and_says_so():
-    index = get_index(CAPTURE)
-    macs, counts = np.unique(np.asarray(index.source_macs), return_counts=True)
-    mac = str(macs[np.argmax(counts)])
-    t0, t1 = float(index.times[0]), float(index.times[-1])
-
-    _, meta = compute_tile(
-        CAPTURE, t0, t1, 128, "csi_ratio_phase_corrected", source_mac=mac
-    )
-    ref = get_reference(CAPTURE, index, CAPTURE.stat().st_size, source_mac=mac)
-    # The tile's claim and the reference's existence are the same fact.
-    assert meta["anchored"] is (ref is not None)
-
-
-def test_unanchored_tiles_do_not_run_the_batch_relative_fallback():
-    """Falling back to the old per-batch answer is what made views disagree."""
-    index = get_index(CAPTURE)
-    times = index.times
-    t0, t1 = float(times[0]), float(times[-1])
-    mid = (t0 + t1) / 2
-
-    whole, m1 = compute_tile(CAPTURE, t0, t1, 64, "csi_ratio_phase_corrected")
-    half, m2 = compute_tile(CAPTURE, t0, mid, 32, "csi_ratio_phase_corrected")
-    assert m1["anchored"] is False and m2["anchored"] is False
-    # Both are the raw ratio, so neither can be a pi from the other.
-    raw_whole, _ = compute_tile(CAPTURE, t0, t1, 64, "csi_ratio_phase")
-    raw_half, _ = compute_tile(CAPTURE, t0, mid, 32, "csi_ratio_phase")
-    _assert_same_angle(whole, raw_whole)
-    _assert_same_angle(half, raw_half)
 
 
 def test_block_cache_survives_capture_growth(
@@ -1430,7 +1155,7 @@ def test_block_cache_survives_capture_growth(
     block -- which made each live poll a cold decode of the visible window.
 
     BLOCK_SIZE is shrunk so a small fixture spans several blocks; at the real
-    4096 the whole of capture.dat is one block, which is the growing tail and
+    4096 the whole capture here is one block, which is the growing tail and
     is *supposed* to re-decode, so the regression would be invisible.
     """
     import backend.tiles as tiles_mod
@@ -1438,14 +1163,12 @@ def test_block_cache_survives_capture_growth(
 
     monkeypatch.setattr(tiles_mod, "BLOCK_SIZE", 128)
 
-    src = Path(__file__).resolve().parent.parent / "captures" / "capture.dat"
-    if not src.is_file():
-        pytest.skip("captures/capture.dat not present")
-    raw = src.read_bytes()
-    half = len(raw) // 2
+    times = 200 * np.arange(1101)
+    groups = frame_groups(times, [MAC if i % 2 == 0 else MAC_B for i in range(len(times))])
+    half = len(groups) // 2
 
-    grow = tmp_path / "grow.dat"
-    grow.write_bytes(raw[:half])
+    grow = tmp_path / "grow.bin"
+    grow.write_bytes(b"".join(groups[:half]))
 
     reset_tile_caches()
     idx = get_index(grow)
@@ -1456,7 +1179,7 @@ def test_block_cache_survives_capture_growth(
     before_frames = tiles_mod._block_cache.frames_decoded
 
     with grow.open("ab") as fh:
-        fh.write(raw[half : half + 200_000])
+        fh.write(b"".join(groups[half : half + 200]))
     get_index(grow)
     compute_tile(grow, t0, t1, 400, "amplitude")
 

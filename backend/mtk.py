@@ -5,9 +5,9 @@ stream of self-delimiting records::
 
     magic 0xAC | length u16 LE (body only) | tag(1) len(2 LE) value ...
 
-Nothing about it resembles the FeitCSI layout, so this module mirrors
-``index.FrameIndex`` and ``batch.decode_frames`` rather than reusing them.
-Four differences drive the whole file:
+``MTKIndex`` indexes the records without decoding them and ``decode_frames`` /
+``decode_complex`` decode selected frames. Four properties of the format drive
+the whole file:
 
 *Records are not frames.* Tag 18 packs ``(group << 16) | (last << 15) | idx``;
 one measurement is a group of up to four records, and bit 15 marks the last of
@@ -58,9 +58,9 @@ Both cancel the receiver's CFO/SFO, but ``tpi0`` and ``tpi1`` come out of the
 same packet, the same receive chain and the same timing recovery, so the
 cancellation is exact; the two ``rpi`` planes evidently do not share phase
 that tightly. So **tpi is mapped onto the rx axis** and ``rpi`` plane 0 is
-used, because ``batch._decode_chunk`` and ``ratio`` both read the ratio off
-``rx1/rx0``. Our "rx" therefore holds transmit antennas. The alternative was
-renaming the ratio axis through two tested modules for a naming gain.
+used, because the tile pipeline reads the ratio off ``rx1/rx0``. Our "rx"
+therefore holds transmit antennas. The alternative was renaming the ratio axis
+through the tested modules for a naming gain.
 
 *The tx pair carries the transmitter's cyclic shift.* Because the two halves
 of this ratio are two different transmit chains, the deliberate per-chain
@@ -86,10 +86,9 @@ therefore removes it by default; see ``estimate_csd_slope``.
 *Samples are 14-bit signed, not int16*, and tag 8 / tag 9 are the real and
 imaginary halves of one stream — not two chains.
 
-*Subcarriers arrive in raw FFT bin order and need ``fftshift``* — the exact
-opposite of FeitCSI, whose parser docstring warns against shifting. The
-hardware reports pilots and guard bands as exact zeros, which is how nulls are
-found here: no rate word exists, so ``batch._PILOT_INDICES`` can never apply.
+*Subcarriers arrive in raw FFT bin order and need ``fftshift``*. The hardware
+reports pilots and guard bands as exact zeros, which is how nulls are found
+here: no rate word exists to say where the pilots are.
 """
 
 from __future__ import annotations
@@ -114,7 +113,7 @@ TAG_TPI = 15
 TAG_RPI = 16
 TAG_SEQUENCE = 18
 
-# Bandwidth code -> FFT size, and the label FrameIndex uses for channel_width.
+# Bandwidth code -> FFT size, and the channel_width label.
 _SUBCARRIERS = {0: 64, 1: 128, 2: 256}
 _CHANNEL_WIDTH = {0: "20", 1: "40", 2: "80"}
 
@@ -169,8 +168,8 @@ CSD_MIN_SLOPE = 0.05
 # Fraction of sampled frames whose slope must share the median's sign. A
 # genuine cyclic shift is deterministic and scores 1.00 on every capture
 # here. This is the same test that separates a tx pair from an rx pair: the
-# MTK tx ratio has 0% of frames dissenting, where the FeitCSI rx ratio has
-# 68% on the same statistic, because there the quantity is noise about zero.
+# MTK tx ratio has 0% of frames dissenting, while a ratio of two receive
+# chains carries no shift and its slope is noise about zero.
 CSD_MIN_AGREEMENT = 0.9
 
 # "Not measured yet" — distinct from a measured "no ramp worth removing".
@@ -371,11 +370,32 @@ def can_read(path: str | Path) -> bool:
     return head[PREFIX_BYTES] == TAG_VERSION and PREFIX_BYTES + 3 <= end
 
 
-class MTKIndex:
-    """Structural index of an MTK capture, shaped like ``index.FrameIndex``.
+def parse_mac_filter(value: str | None) -> str | None:
+    """Parse a source MAC filter, or None for 'all'/blank.
 
-    Exposes the same attribute surface the tile pipeline consumes, so
-    ``tiles``/``ratio`` need no knowledge of the format.
+    Mirrors ``parse_mimo_filter``'s treatment of 'all' so both filters mean
+    the same thing over the wire. Without this, ``source_mac=all`` is matched
+    as a literal address and selects nothing — the frontend never sends it,
+    but a script driving the API directly would silently get an empty result.
+    """
+    if not value or not value.strip() or value == "all":
+        return None
+    return value
+
+
+def parse_mimo_filter(value: str | None) -> tuple[int, int] | None:
+    """Parse a 'NxM' MIMO filter string into (num_rx, num_tx), or None for 'all'."""
+    if not value or value == "all":
+        return None
+    parts = value.split("x")
+    if len(parts) != 2 or not all(p.isdigit() for p in parts):
+        raise ValueError(f"invalid mimo filter: {value!r} (expected 'all' or 'NxM')")
+    return int(parts[0]), int(parts[1])
+
+
+class MTKIndex:
+    """Structural index of an MTK capture: the attribute surface the tile pipeline consumes, so ``tiles`` needs no
+    knowledge of the format.
 
     ``stride`` is always ``None``. Record length varies with bandwidth within
     a single file, and the two sizes *interleave* — an 80 MHz capture still
@@ -729,7 +749,7 @@ class MTKIndex:
             self.channel_widths = self.channel_widths + widths
 
         self.count = len(self.offsets)
-        # tag 2 is an absolute millisecond clock; FrameIndex starts at 0.0.
+        # tag 2 is an absolute millisecond clock; times start at 0.0.
         self.times = (self._stamps - self._stamps[0]).astype(np.float64) / 1e3
         self.num_subcarriers = int(self._bins.max())
         self.num_rx = int(self.num_rx_arr[0])
@@ -1028,8 +1048,7 @@ def decode_frames(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Decode selected frames into (amplitude, phase, ratio_amp, ratio_phase).
 
-    Matches ``batch.decode_frames``: float32, shape ``(len(frame_ids),
-    num_subcarriers)``. Frames narrower than the file's widest are centred and
+    float32, shape ``(len(frame_ids), num_subcarriers)``. Frames narrower than the file's widest are centred and
     NaN-padded — both bandwidths are centred on DC, so centring is the honest
     placement.
 
@@ -1120,12 +1139,12 @@ def decode_frames(
 
 
 def _db(x: np.ndarray) -> np.ndarray:
-    """20*log10, matching CSIKit's voltage-metric db used by the FeitCSI path."""
+    """20*log10: dB of a voltage-like magnitude."""
     return 20 * np.log10(x)
 
 
 def _scale(z: np.ndarray, rssi: np.ndarray, nbins: int) -> np.ndarray:
-    """RSSI scaling, mirroring ``batch._batch_scale`` for a single stream."""
+    """RSSI scaling of a single stream: the frame's mean subcarrier power set to its RSSI."""
     rss_pwr = np.power(10, rssi.astype(np.float64) / 10)
     mag = np.nansum(np.abs(z) ** 2, axis=1) / nbins
     return z * np.sqrt(rss_pwr / mag)[:, None]

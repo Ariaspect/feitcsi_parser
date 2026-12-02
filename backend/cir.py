@@ -46,8 +46,8 @@ whether one happened.
 Two things about the array must be respected before an IFFT means anything:
 
 * **The array is DC-centred, not in FFT bin order.** Every metric in this
-  pipeline already has index N//2 at DC — see the FeitCSI and MTK parser
-  docstrings for why neither is ``fftshift``-ed on the way in.
+  pipeline already has index N//2 at DC — ``backend.mtk`` ``fftshift``s the
+  raw FFT bin order on the way in.
   ``np.fft.ifft`` assumes the opposite (index 0 at DC, ascending positive
   frequencies, then wrapping to negative ones at the top), so the centred
   layout has to be undone with ``ifftshift`` immediately before the
@@ -55,22 +55,16 @@ Two things about the array must be respected before an IFFT means anything:
   at the wrong delay, silently.
 
 * **A missing subcarrier is zero, not absent.** Null bins arrive as NaN —
-  the DC/pilot/guard bins on an MTK capture, whatever CSIKit dropped as
-  unusable on a FeitCSI one — and one NaN anywhere in an IFFT's input
+  the DC/pilot/guard bins — and one NaN anywhere in an IFFT's input
   poisons every output sample, since each output tap sums over the whole
   row. Reading an unmeasured subcarrier as zero is the standard convention:
   it is what a receiver missing that tone would report, and it is exactly
   what the MTK hardware's own null-tone encoding already means (see
   ``backend.mtk``).
 
-  On an MTK capture the null bins sit at their true positions in a uniform
-  comb, so zero-filling them reconstructs the transmitted spectrum's shape
-  faithfully. On a FeitCSI capture CSIKit has *deleted* the unusable
-  subcarriers from the array rather than zeroing them in place, so the comb
-  handed to this function is not perfectly uniform there; the impulse
-  response it produces is still peaked at the true delay but carries extra
-  sidelobe smearing from the gaps. Good enough to read off timing, not to
-  trust to the last dB.
+  The null bins sit at their true positions in a uniform comb, so
+  zero-filling them reconstructs the transmitted spectrum's shape
+  faithfully.
 
 A frame with no primary stream decoded (e.g. rx0 absent on a group missing
 that slot) has every subcarrier NaN, not just the null bins. Zero-filling
@@ -115,8 +109,7 @@ def csi_to_cir_centred(amplitude_db: np.ndarray, phase: np.ndarray) -> np.ndarra
     Raw ``csi_to_cir`` puts delay 0 first (index 0) and ascends from there —
     the ordinary DSP convention, and the right one for anything that wants
     to *index* a specific delay. Every frequency-domain metric in this
-    pipeline is already plotted DC-centred (see the FeitCSI and MTK parser
-    docstrings), so an ``np.fft.fftshift`` here lets the CIR panel reuse
+    pipeline is already plotted DC-centred (``backend.mtk``), so an ``np.fft.fftshift`` here lets the CIR panel reuse
     that same centred axis without the frontend needing to know delay from
     subcarrier — the peak lands off-centre by this channel's own timing
     offset (see the module docstring) rather than at the centre itself, but

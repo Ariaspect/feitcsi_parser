@@ -151,24 +151,19 @@ def test_stft_ignores_structurally_dead_subcarriers() -> None:
 #  compute_doppler orchestration                                          #
 # ----------------------------------------------------------------------- #
 
+# Run on ``mtk_capture`` (tests/conftest.py): bursts of two every 400 ms, so its median interval
+# sits between the modes at 5 Hz.
+
 from pathlib import Path  # noqa: E402
 
-CAPTURES = Path(__file__).resolve().parent.parent / "captures"
 REAL = "csi_ratio_phase_time_unwrapped"     # the real-valued Doppler metric
 
 
-def _capture_or_skip(name: str = "capture.dat") -> Path:
-    p = CAPTURES / name
-    if not p.is_file():
-        pytest.skip(f"{name} not present")
-    return p
-
-
-def test_compute_doppler_shape_metadata_and_nyquist() -> None:
+def test_compute_doppler_shape_metadata_and_nyquist(mtk_capture: Path) -> None:
     """Grid shape follows the window, and f_max is the capture's own Nyquist."""
     from backend.tiles import compute_doppler, get_index
 
-    p = _capture_or_skip()
+    p = mtk_capture
     idx = get_index(p)
     t = np.asarray(idx.times, dtype=float)
     t0, t1 = float(t[0]), float(t[-1])
@@ -186,14 +181,14 @@ def test_compute_doppler_shape_metadata_and_nyquist() -> None:
     assert np.isfinite(spec).any(), "structural nulls must not blank the panel"
 
 
-def test_compute_doppler_rejects_a_tile_only_metric() -> None:
+def test_compute_doppler_rejects_a_tile_only_metric(mtk_capture: Path) -> None:
     from backend.tiles import compute_doppler
 
     with pytest.raises(ValueError, match="metric"):
-        compute_doppler(_capture_or_skip(), 0.0, 1e9, "csi_cir")
+        compute_doppler(mtk_capture, 0.0, 1e9, "csi_cir")
 
 
-def test_compute_doppler_clamps_a_window_longer_than_the_range() -> None:
+def test_compute_doppler_clamps_a_window_longer_than_the_range(mtk_capture: Path) -> None:
     """Zooming past the window length must not blank the panel.
 
     It previously raised, which surfaced as a 400 the frontend swallowed --
@@ -201,7 +196,7 @@ def test_compute_doppler_clamps_a_window_longer_than_the_range() -> None:
     """
     from backend.tiles import compute_doppler, get_index
 
-    p = _capture_or_skip()
+    p = mtk_capture
     t0 = float(get_index(p).times[0])
     spec, meta = compute_doppler(p, t0, t0 + 20.0, REAL, win_seconds=600.0)
 
@@ -210,26 +205,26 @@ def test_compute_doppler_clamps_a_window_longer_than_the_range() -> None:
     assert meta["win_seconds"] <= 20.0
 
 
-def test_compute_doppler_still_refuses_a_range_too_short_to_mean_anything() -> None:
+def test_compute_doppler_still_refuses_a_range_too_short_to_mean_anything(mtk_capture: Path) -> None:
     """Clamping has a floor: a couple of samples is not a spectrum."""
     from backend.tiles import compute_doppler, get_index
 
-    p = _capture_or_skip()
+    p = mtk_capture
     t0 = float(get_index(p).times[0])
     with pytest.raises(ValueError, match="too few"):
         compute_doppler(p, t0, t0 + 1.0, REAL, win_seconds=30.0)
 
 
-def test_compute_doppler_sample_rate_is_stable_across_zoom() -> None:
+def test_compute_doppler_sample_rate_is_stable_across_zoom(mtk_capture: Path) -> None:
     """The frequency axis must not rescale as the user zooms in time.
 
-    Taking fs from the visible slice made capture.dat report 1144 Hz on a 1 s
-    view against its true 5.1 Hz, because its 1st-percentile interval is
-    0.42 ms and a short slice can be all burst.
+    Taking fs from the visible slice made a bursty capture report 1144 Hz on
+    a 1 s view against its true 5.1 Hz, because its 1st-percentile interval
+    was 0.42 ms and a short slice can be all burst.
     """
     from backend.tiles import compute_doppler, get_index
 
-    p = _capture_or_skip()
+    p = mtk_capture
     t = np.asarray(get_index(p).times, dtype=float)
     t0 = float(t[0])
 

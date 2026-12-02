@@ -1,7 +1,7 @@
 """Phase along time: ``unwrap_time``, the Live view's time-unwrapped CSI-ratio phase panel and the real-valued Doppler
 input (``backend.tiles``).
 
-The decoded metrics from ``backend.batch`` / ``backend.mtk`` come out of ``np.angle``, so every value is wrapped into
+The decoded metrics from ``backend.mtk`` come out of ``np.angle``, so every value is wrapped into
 (-pi, pi]. Unwrapping along the frame axis turns each subcarrier's sawtooth into the continuous phase accumulated over
 time -- meaningful only on the CSI ratio, whose per-packet offset the two chains share and the division cancels. It must
 run on a full ``(n_frames, num_subcarriers)`` block before tile column aggregation, never after: aggregation drops

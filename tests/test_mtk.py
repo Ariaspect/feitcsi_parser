@@ -30,9 +30,10 @@ from backend.mtk import (
 CAPTURES = Path(__file__).resolve().parent.parent / "captures"
 PING = CAPTURES / "csi_ping34_30s.bin"
 BEACON = CAPTURES / "csi_beacon_30s.bin"
-FEITCSI = CAPTURES / "capture.dat"
 
 MAC = "08:bf:b8:95:80:04"
+# A second transmitter, for the interleaved captures below.
+MAC_B = "60:38:e0:bb:ee:02"
 
 
 # ---------------------------------------------------------------------- #
@@ -107,6 +108,43 @@ def write(tmp_path: Path, blob: bytes, name: str = "cap.bin") -> Path:
     return target
 
 
+def frame_groups(
+    times_ms: list[int] | np.ndarray, macs: list[str] | None = None, *, two_stream: bool = True,
+) -> list[bytes]:
+    """One closed group per frame, at *times_ms* (the board's millisecond clock).
+
+    Each frame carries fresh ``band`` draws -- two transmit chains, so a CSI ratio, unless
+    *two_stream* is False. Returned per frame so a test can write a prefix and append the rest,
+    the way a live capture grows.
+    """
+    macs = macs or [MAC] * len(times_ms)
+    cells = (0, 1) if two_stream else (0,)
+    return [
+        group_records(g + 1, {(tpi, RPI_PLANE): band(seed=2 * g + tpi) for tpi in cells},
+                      ts=1000 + int(t), mac=m)
+        for g, (t, m) in enumerate(zip(times_ms, macs))
+    ]
+
+
+def board_like_times_ms(pairs: int = 550) -> np.ndarray:
+    """Frame times shaped like a board capture's: bursts of two, 1 ms apart, every 400 ms.
+
+    A lone frame at 0 and then *pairs* bursts, 1101 frames over 220 s by default. The timing is
+    bimodal, so the median interval sits between the modes at 200 ms (5 Hz): a tile one column per
+    frame leaves columns between bursts empty for the gap fill, and a 1 s slice can be all burst.
+    """
+    first = 400 * np.arange(1, pairs + 1)
+    return np.concatenate([[0], np.column_stack([first, first + 1]).ravel()])
+
+
+def board_like_capture(path: Path, pairs: int = 550) -> Path:
+    """A synthetic capture at ``board_like_times_ms``, alternating between two transmitters."""
+    times = board_like_times_ms(pairs)
+    macs = [MAC if i % 2 == 0 else MAC_B for i in range(len(times))]
+    path.write_bytes(b"".join(frame_groups(times, macs)))
+    return path
+
+
 # ---------------------------------------------------------------------- #
 #  1. Detection                                                           #
 # ---------------------------------------------------------------------- #
@@ -114,12 +152,6 @@ def write(tmp_path: Path, blob: bytes, name: str = "cap.bin") -> Path:
 
 def test_detects_an_mtk_capture(tmp_path: Path) -> None:
     assert can_read(write(tmp_path, group_records(1, {(0, 0): band()})))
-
-
-def test_rejects_a_feitcsi_capture() -> None:
-    if not FEITCSI.is_file():
-        pytest.skip("captures/capture.dat not present")
-    assert not can_read(FEITCSI)
 
 
 def test_rejects_a_file_without_the_magic(tmp_path: Path) -> None:
@@ -240,7 +272,7 @@ def test_samples_are_sign_extended_from_14_bits(tmp_path: Path) -> None:
 
 
 def test_subcarriers_are_fftshifted_to_centre_dc(tmp_path: Path) -> None:
-    """MTK arrives in raw FFT bin order — the opposite of FeitCSI."""
+    """MTK arrives in raw FFT bin order (DC first); the decoder centres DC."""
     n = 256
     z = np.ones(n, dtype=complex) * 100
     k = np.fft.fftfreq(n, 1 / n).astype(int)
@@ -437,23 +469,22 @@ def test_an_empty_file_indexes_to_nothing(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------- #
-#  9. Dispatch — the format is chosen by sniffing, not by extension       #
+#  9. get_index reads the bytes, not the extension                       #
 # ---------------------------------------------------------------------- #
 
 
-def test_get_index_picks_the_reader_from_the_bytes(tmp_path: Path) -> None:
-    from backend.index import FrameIndex
+def test_get_index_reads_the_bytes_not_the_extension(tmp_path: Path) -> None:
     from backend.tiles import get_index, reset_tile_caches
 
     reset_tile_caches()
-    mtk_path = write(tmp_path, group_records(1, {(0, RPI_PLANE): band()}), "x.dat")
+    mtk_path = write(tmp_path, group_records(1, {(0, RPI_PLANE): band()}), "x.csi")
     assert isinstance(get_index(mtk_path), MTKIndex), "extension must not decide"
-    if FEITCSI.is_file():
-        assert isinstance(get_index(FEITCSI), FrameIndex)
+    with pytest.raises(ValueError, match="not a MediaTek capture"):
+        get_index(write(tmp_path, b"\x00" * 64, "other.bin"))
     reset_tile_caches()
 
 
-def test_tiles_decode_frames_routes_to_the_owning_reader(tmp_path: Path) -> None:
+def test_tiles_decode_frames_is_the_mtk_decoder(tmp_path: Path) -> None:
     from backend.tiles import decode_frames as dispatched
 
     path = write(tmp_path, group_records(
@@ -478,7 +509,7 @@ def test_the_api_serves_an_mtk_capture() -> None:
     assert PING.name in listed, "MTK captures must appear in the picker"
 
     meta = client.get("/api/meta", params={"path": str(PING)}).json()
-    assert meta["chipset"] == "MediaTek"  # not the hardcoded Intel label
+    assert meta["chipset"] == "MediaTek"
     assert (meta["total_frames"], meta["num_subcarriers"]) == (38, 256)
 
     assert client.get("/api/filters", params={"path": str(PING)}).json() == {

@@ -27,7 +27,7 @@ describe("stampOfPath", () => {
   });
 
   it("gives null for any other name", () => {
-    expect(stampOfPath("captures/capture.dat")).toBeNull();
+    expect(stampOfPath("captures/capture.bin")).toBeNull();
     expect(stampOfPath("captures/x20261030_143000.bin")).toBeNull();
     expect(stampOfPath("captures/20261030_143000_frames.bin")).toBeNull();
   });
@@ -157,8 +157,8 @@ describe("createCaptureFollower", () => {
   });
 
   it("does not move a failing capture that has no stamp to a same-named file", async () => {
-    const { opened, list, f } = setup([file("elsewhere/capture.dat")]);
-    f.update({ live: true, stamp: null, path: "captures/capture.dat", failing: true });
+    const { opened, list, f } = setup([file("elsewhere/capture.bin")]);
+    f.update({ live: true, stamp: null, path: "captures/capture.bin", failing: true });
     await flush();
     expect(list).not.toHaveBeenCalled();
     expect(opened).toEqual([]);

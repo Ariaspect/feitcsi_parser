@@ -86,8 +86,8 @@ export function formatBytes(bytes: number): string {
 /** Shorten *text* to *max* characters, eliding from the middle.
  *
  * End-truncation is the CSS default and the wrong choice for capture names:
- * these differ in their *tails* (`csi_20260813_030001.dat` vs
- * `csi_20260813_120001.dat`), so cutting the end throws away the only part
+ * these differ in their *tails* (`20261013_030844.bin` vs
+ * `20261013_120001.bin`), so cutting the end throws away the only part
  * that identifies the file, extension included. */
 export function middleTruncate(text: string, max: number): string {
   if (max <= 1) return text.slice(0, Math.max(0, max));
@@ -172,13 +172,10 @@ export interface Tile {
   framesDecoded: number;
   totalInRange: number;
   exact: boolean;
-  /** False when a correction metric had no absolute orientation to anchor
-   *  to, so this tile's polarity is not comparable with another view's. */
-  anchored: boolean;
   /** True when the receiver's per-gain-state amplitude distortion was removed
    *  from this tile. False means the values are exactly as decoded: the
-   *  toggle is off, the metric is one the correction does not touch, the
-   *  capture is not MediaTek, or its gain never stepped. */
+   *  toggle is off, the metric is one the correction does not touch, or the
+   *  capture's gain never stepped. */
   agcCorrected: boolean;
   /** How many gain states carried a correction. 0 when agcCorrected is false. */
   agcStates: number;
@@ -193,10 +190,6 @@ export type Metric =
   | "phase"
   | "csi_ratio_amplitude"
   | "csi_ratio_phase"
-  // Swap-corrected ratio: same units and ranges as the uncorrected pair,
-  // with frames whose rx streams arrived exchanged put back the right way up.
-  | "csi_ratio_phase_corrected"
-  | "csi_ratio_amplitude_corrected"
   // Unwrapped along time on the raw ratio: accumulated phase, so it leaves
   // [-pi, pi] and is no longer an angle on a circle.
   | "csi_ratio_phase_time_unwrapped"
@@ -257,8 +250,6 @@ export async function fetchTile(
     framesDecoded: parseInt(h.get("X-Tile-Frames") ?? "0", 10),
     totalInRange: parseInt(h.get("X-Tile-Total") ?? "0", 10),
     exact: h.get("X-Tile-Exact") === "1",
-    // Absent header means an older backend that always anchored implicitly.
-    anchored: h.get("X-Tile-Anchored") !== "0",
     // Absent header means a backend older than the correction, which never
     // applied one -- so "not corrected" is the honest reading, not "unknown".
     agcCorrected: h.get("X-Tile-Agc") === "1",
@@ -348,9 +339,8 @@ export async function fetchDoppler(
     framesDecoded: parseInt(h.get("X-Doppler-Frames") ?? "0", 10),
     totalInRange: parseInt(h.get("X-Doppler-Frames") ?? "0", 10),
     // Columns are windows, never stride-sampled frames, so there is no
-    // inexact case to report and nothing to anchor against another view.
+    // inexact case to report.
     exact: true,
-    anchored: true,
     scaleMin: parseFloat(h.get("X-Doppler-ScaleMin") ?? "-55"),
     scaleMax: parseFloat(h.get("X-Doppler-ScaleMax") ?? "-15"),
     // The Doppler path runs on the CSI ratio, which divides the gain out.

@@ -59,7 +59,7 @@ def find_captures(roots):
         if not root.is_dir():
             continue
         for path in sorted(root.rglob("*")):
-            if path.suffix not in (".bin", ".dat") or not path.is_file():
+            if path.suffix != ".bin" or not path.is_file():
                 continue
             # A capture already inside a tree we built is not a new capture.
             if DEFAULT_TREE in path.parents:

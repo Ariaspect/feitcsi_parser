@@ -12,13 +12,11 @@ width, never on where the window happens to start.
 from __future__ import annotations
 
 import math
-import tempfile
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-from backend.index import FrameIndex
 from backend.tiles import (
     CHUNK_COLUMNS,
     LATTICE_DT0,
@@ -29,12 +27,9 @@ from backend.tiles import (
     reset_tile_caches,
     snap_window,
 )
+from tests.test_mtk import MAC, MAC_B, frame_groups
 
-CAPTURE = Path(__file__).resolve().parent.parent / "captures" / "capture.dat"
-
-pytestmark = pytest.mark.skipif(
-    not CAPTURE.is_file(), reason="captures/capture.dat not present"
-)
+# The capture-backed tests run on ``mtk_capture`` (tests/conftest.py), a synthetic 220 s capture.
 
 
 # ----------------------------------------------------------------------- #
@@ -127,7 +122,7 @@ def _column_at(grid: np.ndarray, meta: dict, t: float) -> np.ndarray:
     return grid[:, col]
 
 
-def test_a_pan_does_not_change_the_columns_it_kept() -> None:
+def test_a_pan_does_not_change_the_columns_it_kept(mtk_capture: Path) -> None:
     """The whole point: shared columns are bit-identical across a pan.
 
     Before the lattice, every column of a panned view was re-aggregated over
@@ -136,15 +131,15 @@ def test_a_pan_does_not_change_the_columns_it_kept() -> None:
     reset_tile_caches()
     from backend.tiles import get_index
 
-    index = get_index(CAPTURE)
+    index = get_index(mtk_capture)
     t_min, t_max = float(index.times[0]), float(index.times[-1])
     span = (t_max - t_min) / 4
 
-    a_grid, a_meta = compute_tile(CAPTURE, t_min, t_min + span, 400, "amplitude")
+    a_grid, a_meta = compute_tile(mtk_capture, t_min, t_min + span, 400, "amplitude")
     # Pan by a third of the window — an arbitrary amount, not a column multiple.
     shift = span / 3
     b_grid, b_meta = compute_tile(
-        CAPTURE, t_min + shift, t_min + shift + span, 400, "amplitude"
+        mtk_capture, t_min + shift, t_min + shift + span, 400, "amplitude"
     )
 
     assert a_meta["dt"] == b_meta["dt"], "a pan must not change the level"
@@ -164,22 +159,22 @@ def test_a_pan_does_not_change_the_columns_it_kept() -> None:
         )
 
 
-def test_a_wider_window_reuses_the_same_columns_at_the_same_level() -> None:
+def test_a_wider_window_reuses_the_same_columns_at_the_same_level(mtk_capture: Path) -> None:
     """Two callers whose spans land on the same level agree column for column."""
     reset_tile_caches()
     from backend.tiles import get_index
 
-    index = get_index(CAPTURE)
+    index = get_index(mtk_capture)
     t_min, t_max = float(index.times[0]), float(index.times[-1])
     span = (t_max - t_min) / 4
 
-    _, narrow_meta = compute_tile(CAPTURE, t_min, t_min + span, 400, "amplitude")
+    _, narrow_meta = compute_tile(mtk_capture, t_min, t_min + span, 400, "amplitude")
     level_dt = narrow_meta["dt"]
 
     # A window 10% wider still picks the same level for a suitable width.
-    grid_a, meta_a = compute_tile(CAPTURE, t_min, t_min + span, 400, "amplitude")
+    grid_a, meta_a = compute_tile(mtk_capture, t_min, t_min + span, 400, "amplitude")
     grid_b, meta_b = compute_tile(
-        CAPTURE, t_min, t_min + span * 1.05, 420, "amplitude"
+        mtk_capture, t_min, t_min + span * 1.05, 420, "amplitude"
     )
     if meta_b["dt"] != level_dt:
         pytest.skip("the wider window landed on a different level")
@@ -198,23 +193,23 @@ def test_a_wider_window_reuses_the_same_columns_at_the_same_level() -> None:
 # ----------------------------------------------------------------------- #
 
 
-def test_repeating_a_request_costs_nothing() -> None:
+def test_repeating_a_request_costs_nothing(mtk_capture: Path) -> None:
     """The second identical request is served entirely from cached chunks."""
     reset_tile_caches()
     from backend.tiles import _chunk_cache, get_index
 
-    index = get_index(CAPTURE)
+    index = get_index(mtk_capture)
     t_min, t_max = float(index.times[0]), float(index.times[-1])
 
-    compute_tile(CAPTURE, t_min, t_max, 400, "amplitude")
+    compute_tile(mtk_capture, t_min, t_max, 400, "amplitude")
     hits_before, misses_before = _chunk_cache.hits, _chunk_cache.misses
-    compute_tile(CAPTURE, t_min, t_max, 400, "amplitude")
+    compute_tile(mtk_capture, t_min, t_max, 400, "amplitude")
 
     assert _chunk_cache.misses == misses_before, "a repeat request re-computed a chunk"
     assert _chunk_cache.hits > hits_before
 
 
-def test_a_pan_recomputes_only_the_chunks_it_moved_onto() -> None:
+def test_a_pan_recomputes_only_the_chunks_it_moved_onto(mtk_capture: Path) -> None:
     """Panning re-uses every chunk the two views share.
 
     This is the cache the lattice buys: before it, a request keyed on the
@@ -223,19 +218,19 @@ def test_a_pan_recomputes_only_the_chunks_it_moved_onto() -> None:
     reset_tile_caches()
     from backend.tiles import _chunk_cache, get_index
 
-    index = get_index(CAPTURE)
+    index = get_index(mtk_capture)
     t_min, t_max = float(index.times[0]), float(index.times[-1])
     span = (t_max - t_min) / 4
 
-    compute_tile(CAPTURE, t_min, t_min + span, 400, "amplitude")
+    compute_tile(mtk_capture, t_min, t_min + span, 400, "amplitude")
     hits_before = _chunk_cache.hits
     # Pan by a fraction of a chunk: the view keeps most of its columns.
-    compute_tile(CAPTURE, t_min + span / 8, t_min + span / 8 + span, 400, "amplitude")
+    compute_tile(mtk_capture, t_min + span / 8, t_min + span / 8 + span, 400, "amplitude")
 
     assert _chunk_cache.hits > hits_before, "a pan re-computed chunks it already had"
 
 
-def test_a_chunk_is_keyed_on_the_frames_it_holds() -> None:
+def test_a_chunk_is_keyed_on_the_frames_it_holds(mtk_capture: Path) -> None:
     """The growing edge misses; everything behind it keeps hitting.
 
     A chunk is entirely determined by the frames inside it, so the count is
@@ -244,7 +239,7 @@ def test_a_chunk_is_keyed_on_the_frames_it_holds() -> None:
     """
     from backend.tiles import _chunk_frame_count, chunk_span, get_index
 
-    index = get_index(CAPTURE)
+    index = get_index(mtk_capture)
     times = np.asarray(index.times)
     level = 6
     span = chunk_span(level)
@@ -257,44 +252,43 @@ def test_a_chunk_is_keyed_on_the_frames_it_holds() -> None:
     assert _chunk_frame_count(grown, level, 0) == first
 
 
-def test_a_capture_that_grew_keeps_the_columns_it_had() -> None:
+def test_a_capture_that_grew_keeps_the_columns_it_had(tmp_path: Path) -> None:
     """Appending frames must not disturb columns already settled.
 
     The live-follow case: a poll extends the capture, the window slides, and
     every column left of the new data has to come back unchanged.
     """
 
-    from backend.index import HEADER_BYTES
     from backend.tiles import get_index
 
-    with tempfile.TemporaryDirectory() as tmp:
-        growing = Path(tmp) / "growing.dat"
-        raw = CAPTURE.read_bytes()
-        # Start from two thirds of the capture, on a frame boundary.
-        idx_full = FrameIndex(CAPTURE)
-        cut_frame = (idx_full.count * 2) // 3
-        cut = int(idx_full.offsets[cut_frame])
-        growing.write_bytes(raw[:cut])
+    # Evenly spaced, unlike ``mtk_capture``: a bimodal capture's median interval -- the lattice's
+    # resolution floor -- flips between the two modes as frames arrive, and that would change the
+    # level under the test rather than the columns.
+    times = 200 * np.arange(1101)
+    groups = frame_groups(times, [MAC if i % 2 == 0 else MAC_B for i in range(len(times))])
+    # Start from two thirds of the capture, on a frame boundary.
+    cut = (len(groups) * 2) // 3
+    growing = tmp_path / "growing.bin"
+    growing.write_bytes(b"".join(groups[:cut]))
 
-        reset_tile_caches()
-        index = get_index(growing)
-        t_min, t_max = float(index.times[0]), float(index.times[-1])
-        span = (t_max - t_min) / 2
-        before_grid, before_meta = compute_tile(
-            growing, t_min, t_min + span, 400, "amplitude"
-        )
+    reset_tile_caches()
+    index = get_index(growing)
+    t_min, t_max = float(index.times[0]), float(index.times[-1])
+    span = (t_max - t_min) / 2
+    before_grid, before_meta = compute_tile(
+        growing, t_min, t_min + span, 400, "amplitude"
+    )
 
-        with growing.open("ab") as fh:
-            fh.write(raw[cut:])
+    with growing.open("ab") as fh:
+        fh.write(b"".join(groups[cut:]))
 
-        after_grid, after_meta = compute_tile(
-            growing, t_min, t_min + span, 400, "amplitude"
-        )
+    after_grid, after_meta = compute_tile(
+        growing, t_min, t_min + span, 400, "amplitude"
+    )
 
-        assert after_meta["dt"] == before_meta["dt"]
-        assert after_meta["t0"] == before_meta["t0"]
-        np.testing.assert_array_equal(
-            before_grid, after_grid,
-            err_msg="a settled column changed when the capture grew",
-        )
-        assert HEADER_BYTES  # imported for the offset arithmetic above
+    assert after_meta["dt"] == before_meta["dt"]
+    assert after_meta["t0"] == before_meta["t0"]
+    np.testing.assert_array_equal(
+        before_grid, after_grid,
+        err_msg="a settled column changed when the capture grew",
+    )

@@ -30,8 +30,8 @@ function mockResponse(opts: {
 describe("fetchMeta", () => {
   it("parses the JSON response into a Meta object", async () => {
     const mockMeta = {
-      filename: "capture.dat",
-      chipset: "Intel AX2xx",
+      filename: "capture.bin",
+      chipset: "MediaTek",
       bandwidth: 80,
       num_subcarriers: 242,
       total_frames: 1000,
@@ -42,19 +42,19 @@ describe("fetchMeta", () => {
     };
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(mockResponse({ json: mockMeta })));
 
-    const meta = await fetchMeta("captures/capture.dat");
+    const meta = await fetchMeta("captures/capture.bin");
     expect(meta).toEqual(mockMeta);
-    expect(meta.filename).toBe("capture.dat");
+    expect(meta.filename).toBe("capture.bin");
     expect(meta.num_subcarriers).toBe(242);
     expect(meta.t_max).toBe(10.5);
   });
 
   it("encodes the path in the URL", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(mockResponse({ json: {} })));
-    await fetchMeta("captures/my file.dat");
+    await fetchMeta("captures/my file.bin");
     expect(fetch).toHaveBeenCalledTimes(1);
     const url = (fetch as ReturnType<typeof vi.fn>).mock.calls[0][0] as string;
-    expect(url).toContain("path=captures%2Fmy%20file.dat");
+    expect(url).toContain("path=captures%2Fmy%20file.bin");
   });
 
   it("passes the signal through to fetch", async () => {
@@ -105,7 +105,7 @@ describe("fetchTile", () => {
       ),
     );
 
-    const tile = await fetchTile("captures/capture.dat", 0, 10, 2, "amplitude");
+    const tile = await fetchTile("captures/capture.bin", 0, 10, 2, "amplitude");
 
     expect(tile.width).toBe(2);
     expect(tile.height).toBe(2);
@@ -158,9 +158,9 @@ describe("fetchTile", () => {
         }),
       ),
     );
-    await fetchTile("captures/cap.dat", 1.5, 9.75, 800, "phase");
+    await fetchTile("captures/cap.bin", 1.5, 9.75, 800, "phase");
     const url = (fetch as ReturnType<typeof vi.fn>).mock.calls[0][0] as string;
-    expect(url).toContain("path=captures%2Fcap.dat");
+    expect(url).toContain("path=captures%2Fcap.bin");
     expect(url).toContain("t0=1.5");
     expect(url).toContain("t1=9.75");
     expect(url).toContain("width=800");
@@ -298,7 +298,7 @@ describe("fetchDoppler", () => {
 
   it("parses the grid and the doppler headers", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => dopplerResponse(20, 129)));
-    const tile = await fetchDoppler("c.dat", 0, 200, "csi_ratio_phase_time_unwrapped", 30);
+    const tile = await fetchDoppler("c.bin", 0, 200, "csi_ratio_phase_time_unwrapped", 30);
     expect(tile.width).toBe(20);
     expect(tile.height).toBe(129);
     expect(tile.grid.length).toBe(20 * 129);
@@ -313,7 +313,7 @@ describe("fetchDoppler", () => {
   it("sends win_seconds and the filter params", async () => {
     const spy = vi.fn(async (_url: string) => dopplerResponse(4, 5));
     vi.stubGlobal("fetch", spy);
-    await fetchDoppler("c.dat", 1, 2, "csi_ratio_phase_time_unwrapped", 45, undefined, "2x2", "aa:bb");
+    await fetchDoppler("c.bin", 1, 2, "csi_ratio_phase_time_unwrapped", 45, undefined, "2x2", "aa:bb");
     const url = String(spy.mock.calls[0][0]);
     expect(url).toContain("/api/doppler?");
     expect(url).toContain("win_seconds=45");
@@ -324,28 +324,28 @@ describe("fetchDoppler", () => {
     // The signed axis is the whole reason this metric exists: a panel that
     // read fMin as 0 would label receding motion as approaching.
     vi.stubGlobal("fetch", vi.fn(async () => dopplerResponse(20, 258, "-8.93")));
-    const tile = await fetchDoppler("c.dat", 0, 200, "csi_ratio_complex", 30);
+    const tile = await fetchDoppler("c.bin", 0, 200, "csi_ratio_complex", 30);
     expect(tile.fMin).toBeCloseTo(-8.93);
     expect(tile.fMax).toBeCloseTo(8.93);
   });
 
   it("throws with the server status on an error", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("too short", { status: 400 })));
-    await expect(fetchDoppler("c.dat", 0, 1, "csi_ratio_phase_time_unwrapped", 600)).rejects.toThrow(/400/);
+    await expect(fetchDoppler("c.bin", 0, 1, "csi_ratio_phase_time_unwrapped", 600)).rejects.toThrow(/400/);
   });
 });
 
 describe("truncateCaptureName", () => {
   it("leaves a name that fits alone", () => {
-    expect(truncateCaptureName("capture.dat", 30)).toBe("capture.dat");
-    expect(truncateCaptureName("csi_20260813_030001.dat", 23)).toBe("csi_20260813_030001.dat");
+    expect(truncateCaptureName("capture.bin", 30)).toBe("capture.bin");
+    expect(truncateCaptureName("csi_20260813_030001.bin", 23)).toBe("csi_20260813_030001.bin");
   });
 
   it("elides the middle and keeps the tail", () => {
-    const out = truncateCaptureName("csi_20260813_030001.dat", 16);
+    const out = truncateCaptureName("csi_20260813_030001.bin", 16);
     expect(out).toHaveLength(16);
     expect(out.startsWith("csi_")).toBe(true);
-    expect(out.endsWith(".dat")).toBe(true);
+    expect(out.endsWith(".bin")).toBe(true);
     expect(out).toContain("…");
   });
 
@@ -353,21 +353,21 @@ describe("truncateCaptureName", () => {
     // These differ only in their tails, which is exactly what end-truncation
     // throws away. Middle truncation keeps them apart -- provided the tail it
     // keeps reaches the differing characters, which it does at the real width.
-    const a = truncateCaptureName("csi_20260813_030001.dat", 30);
-    const b = truncateCaptureName("csi_20260813_120001.dat", 30);
+    const a = truncateCaptureName("csi_20260813_030001.bin", 30);
+    const b = truncateCaptureName("csi_20260813_120001.bin", 30);
     expect(a).not.toBe(b);
   });
 
   it("drops directories before touching the file name", () => {
-    const out = truncateCaptureName("2026-08/day1/capture.dat", 20);
-    expect(out.endsWith("/capture.dat")).toBe(true);
+    const out = truncateCaptureName("2026-08/day1/capture.bin", 20);
+    expect(out.endsWith("/capture.bin")).toBe(true);
     expect(out.length).toBeLessThanOrEqual(20);
   });
 
   it("truncates the basename when it cannot fit on its own", () => {
-    const out = truncateCaptureName("2026-08/a_very_long_capture_name.dat", 14);
+    const out = truncateCaptureName("2026-08/a_very_long_capture_name.bin", 14);
     expect(out).toHaveLength(14);
-    expect(out.endsWith(".dat")).toBe(true);
+    expect(out.endsWith(".bin")).toBe(true);
   });
 });
 

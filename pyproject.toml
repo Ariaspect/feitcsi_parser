@@ -8,12 +8,10 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
-    "CSIKit>=2.5",
     "fastapi>=0.115",
     "numpy>=1.26",
     # scripts/gt_tables.py, scripts/verify_deck_model.py and the tests read
-    # tables with it. It arrives with CSIKit today; importing it directly
-    # makes it ours.
+    # tables with it.
     "pandas>=2.0",
     # backend/app.py's request models (model_dump: v2).
     "pydantic>=2",

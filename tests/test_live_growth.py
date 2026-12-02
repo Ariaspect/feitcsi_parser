@@ -113,7 +113,7 @@ def test_doppler_drops_frames_that_vanished_instead_of_raising(stub) -> None:
     # Another request rebuilt the index from a now-shorter file.
     index.count -= 3
 
-    out = _decode_for_doppler(stub, index, frame_ids, "amplitude", None, True)
+    out = _decode_for_doppler(stub, index, frame_ids, "amplitude", True)
 
     assert out.shape[0] == index.count, "keeps every frame that still exists"
     assert np.array_equal(out[:, 0], np.arange(index.count, dtype=np.float32))
@@ -126,7 +126,7 @@ def test_tile_slice_returns_the_rows_that_are_still_real(stub) -> None:
 
     index.count -= 3
 
-    out = _decode_via_blocks(stub, index, frame_ids, "amplitude", None, interpolate=True)
+    out = _decode_via_blocks(stub, index, frame_ids, "amplitude", interpolate=True)
 
     assert out.shape[0] == index.count
     assert np.array_equal(out[:, 0], np.arange(index.count, dtype=np.float32))

@@ -45,8 +45,7 @@ shows is what the board decides.
 - Captures are MediaTek `.bin` from the board (self-delimiting TLV records,
   ~42 Hz of CSI at the 0.02 s stimulus, 80 MHz, the ratio of the AP's two
   transmit chains), with `_meta.json`, `_cv.json` and `_frames.tar`
-  sidecars. FeitCSI `.dat` (Intel AX200/AX210) captures still open in the
-  Channel and Doppler tabs.
+  sidecars. No other capture format is read.
 - The capture laptop is wired to the board and serves the app on `:8002`
   (`scripts/csi-web.service`); the collection host `lg` serves it on `:8000`
   and forwards the capture and realtime calls to the laptop through a
@@ -57,7 +56,7 @@ shows is what the board decides.
 ## Capabilities and Constraints
 
 - Channel tab: amplitude (dB, AGC-corrected on MediaTek), phase, CSI ratio
-  amplitude and phase (swap-corrected on request), time-unwrapped ratio
+  amplitude and phase, time-unwrapped ratio
   phase, and the ratio's impulse response, on one linked time axis, with the
   webcam's person detections as a strip.
 - Doppler tab: complex-ratio (signed) and time-unwrapped-phase spectrograms,
@@ -78,8 +77,7 @@ shows is what the board decides.
 ## Brand Commitments
 
 - Product name: none beyond the repository's (`feitcsi-parser`, historical).
-- Hardware: LG TV board O26 with MediaTek MT7921; Intel AX200/AX210 for the
-  older FeitCSI captures.
+- Hardware: LG TV board O26 with MediaTek MT7921.
 - No logo, no color palette, no voice constraints.
 
 ## Evidence on Hand
@@ -89,8 +87,7 @@ shows is what the board decides.
   (see `data/README.md`); the raw captures are delivered separately.
 - The final model's results and the scripts behind them:
   `experiments/final_window_swa_20261130/`.
-- MediaTek CSI format: `backend/mtk.py`; FeitCSI format spec:
-  https://feitcsi.kuskosoft.com/csi_format/
+- MediaTek CSI format: `backend/mtk.py`.
 
 ## Product Principles
 

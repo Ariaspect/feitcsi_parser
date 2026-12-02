@@ -10,12 +10,11 @@ A new test file must be added here -- ``test_every_test_file_has_a_part`` fails 
 from __future__ import annotations
 
 PARTS: dict[str, tuple[str, ...]] = {
-    # reading captures: file formats, the frame index, tiles, live growth, the static cache
-    "io": ("test_index", "test_mtk", "test_tiles", "test_batch", "test_live_growth", "test_lattice", "test_filters",
-           "test_static_cache"),
-    # per-frame signal processing, the views drawn from it (ratio correction, phase, AGC, CIR, Doppler) and the uniform
-    # frame set the models read
-    "signal": ("test_ratio", "test_phase", "test_agc", "test_cir", "test_doppler", "test_doppler_api", "test_spectro",
+    # reading captures: the MediaTek format and its index, tiles, live growth, the static cache
+    "io": ("test_mtk", "test_tiles", "test_live_growth", "test_lattice", "test_filters", "test_static_cache"),
+    # per-frame signal processing, the views drawn from it (phase, AGC, CIR, Doppler) and the uniform frame set the
+    # models read
+    "signal": ("test_phase", "test_agc", "test_cir", "test_doppler", "test_doppler_api", "test_spectro",
                "test_framediff"),
     # presence building blocks: the complex-ratio operations and the FarSense pieces the breathing channels use
     "presence": ("test_presence", "test_farsense"),

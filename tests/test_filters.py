@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import struct
 from pathlib import Path
 
 import numpy as np
@@ -11,35 +10,23 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from backend.app import app
-from backend.index import FrameIndex, parse_mimo_filter
+from backend.mtk import MTKIndex, parse_mimo_filter
 from backend.tiles import compute_tile, reset_tile_caches
+from tests.test_mtk import MAC, MAC_B, frame_groups
 
-CAPTURE = Path(__file__).resolve().parent.parent / "captures" / "capture.dat"
-
-pytestmark = pytest.mark.skipif(
-    not CAPTURE.is_file(), reason="captures/capture.dat not present"
-)
+# Frame times of ``mixed_file`` in ms: two bursts of three, far apart, so a tile of a few columns
+# has an empty one between them for the gap fill.
+MIXED_TIMES_MS = [0, 10, 20, 400, 410, 420]
+MIXED_MACS = [MAC, MAC_B, MAC, MAC_B, MAC, MAC]
 
 
 @pytest.fixture
 def mixed_file(tmp_path: Path) -> Path:
-    """capture.dat with frame 2 rewritten as 2x2 (payload duplicated)."""
-    raw = CAPTURE.read_bytes()
-    orig_cl = struct.unpack("I", raw[:4])[0]
-    stride = 272 + orig_cl
-    boundaries = [i * stride for i in range(7)]
-
-    data = bytearray(raw[: boundaries[6]])
-    off = boundaries[2]
-    new_cl = orig_cl * 2
-    struct.pack_into("I", data, off, new_cl)
-    data[off + 47] = 2  # num_tx: 1 -> 2
-    payload_start = off + 272
-    payload_end = payload_start + orig_cl
-    data[payload_end:payload_end] = data[payload_start:payload_end]
-
-    target = tmp_path / "mixed_filter.dat"
-    target.write_bytes(bytes(data))
+    """Six frames from two senders, frame 2 single-stream (1x1) and the rest 2x1."""
+    groups = frame_groups(MIXED_TIMES_MS, MIXED_MACS)
+    groups[2] = frame_groups([MIXED_TIMES_MS[2]], [MIXED_MACS[2]], two_stream=False)[0]
+    target = tmp_path / "mixed_filter.bin"
+    target.write_bytes(b"".join(groups))
     return target
 
 
@@ -64,42 +51,29 @@ def test_parse_mimo_filter_rejects_invalid(bad: str) -> None:
 
 
 # ----------------------------------------------------------------------- #
-#  FrameIndex.source_macs + filter_mask                                   #
+#  MTKIndex.source_macs + filter_mask                                     #
 # ----------------------------------------------------------------------- #
 
 
-def test_source_macs_match_upstream(mixed_file: Path) -> None:
-    """source_macs matches CSIKit's parseHeader on every frame."""
-    from CSIKit.reader import FeitCSIBeamformReader
-
-    reader = FeitCSIBeamformReader()
-    idx = FrameIndex(mixed_file)
-
-    pos = 0
-    for i in range(idx.count):
-        with mixed_file.open("rb") as fh:
-            fh.seek(pos)
-            hb = fh.read(272)
-        h = reader.parseHeader(hb)
-        assert idx.source_macs[i] == h["source_mac_string"]
-        pos += 272 + h["csi_length"]
+def test_source_macs_are_read_per_frame(mixed_file: Path) -> None:
+    assert MTKIndex(mixed_file).source_macs == MIXED_MACS
 
 
 def test_filter_mask_mimo(mixed_file: Path) -> None:
-    idx = FrameIndex(mixed_file)
+    idx = MTKIndex(mixed_file)
     mask_2x1 = idx.filter_mask(mimo=(2, 1))
-    mask_2x2 = idx.filter_mask(mimo=(2, 2))
+    mask_1x1 = idx.filter_mask(mimo=(1, 1))
     mask_all = idx.filter_mask()
 
     assert mask_2x1.sum() == 5  # frames 0,1,3,4,5
-    assert mask_2x2.sum() == 1  # frame 2
+    assert mask_1x1.sum() == 1  # frame 2
     assert mask_all.sum() == 6
-    assert (mask_2x1 & mask_2x2).sum() == 0  # disjoint
-    assert (mask_2x1 | mask_2x2).all()  # cover all
+    assert (mask_2x1 & mask_1x1).sum() == 0  # disjoint
+    assert (mask_2x1 | mask_1x1).all()  # cover all
 
 
 def test_filter_mask_source_mac(mixed_file: Path) -> None:
-    idx = FrameIndex(mixed_file)
+    idx = MTKIndex(mixed_file)
     macs = list(dict.fromkeys(idx.source_macs))
     assert len(macs) >= 2
 
@@ -112,7 +86,7 @@ def test_filter_mask_source_mac(mixed_file: Path) -> None:
 
 def test_filter_mask_combined(mixed_file: Path) -> None:
     """MIMO + MAC filters compose with AND."""
-    idx = FrameIndex(mixed_file)
+    idx = MTKIndex(mixed_file)
     macs = list(dict.fromkeys(idx.source_macs))
     mac = macs[0]
 
@@ -123,7 +97,7 @@ def test_filter_mask_combined(mixed_file: Path) -> None:
     # combined only has 2x1 frames
     for i in range(idx.count):
         if combined[i]:
-            assert idx.num_tx_arr[i] == 1
+            assert idx.num_rx_arr[i] == 2
 
 
 # ----------------------------------------------------------------------- #
@@ -136,8 +110,7 @@ def test_filters_endpoint(mixed_file: Path) -> None:
     r = client.get("/api/filters", params={"path": str(mixed_file)})
     assert r.status_code == 200
     body = r.json()
-    assert "2x1" in body["mimo_modes"]
-    assert "2x2" in body["mimo_modes"]
+    assert body["mimo_modes"] == ["1x1", "2x1"]
     assert len(body["source_macs"]) >= 2
     # MACs look like MACs
     for mac in body["source_macs"]:
@@ -158,7 +131,7 @@ def test_meta_unfiltered_total(mixed_file: Path) -> None:
 
 def test_meta_mimo_filter_reduces_count(mixed_file: Path) -> None:
     client = TestClient(app)
-    r = client.get("/api/meta", params={"path": str(mixed_file), "mimo": "2x2"})
+    r = client.get("/api/meta", params={"path": str(mixed_file), "mimo": "1x1"})
     assert r.status_code == 200
     body = r.json()
     assert body["total_frames"] == 1
@@ -166,7 +139,7 @@ def test_meta_mimo_filter_reduces_count(mixed_file: Path) -> None:
 
 def test_meta_mac_filter_reduces_count(mixed_file: Path) -> None:
     client = TestClient(app)
-    idx = FrameIndex(mixed_file)
+    idx = MTKIndex(mixed_file)
     macs = list(dict.fromkeys(idx.source_macs))
     mac = macs[0]
     expected = sum(1 for m in idx.source_macs if m == mac)
@@ -188,39 +161,48 @@ def test_meta_invalid_mimo_returns_400(mixed_file: Path) -> None:
 
 
 def test_tile_filtered_leaves_holes(mixed_file: Path) -> None:
-    """A 2x2-only filter excludes 2x1 frames; their columns stay NaN."""
+    """A 1x1-only filter excludes 2x1 frames; their columns stay NaN."""
     reset_tile_caches()
-    idx = FrameIndex(mixed_file)
+    idx = MTKIndex(mixed_file)
     t0 = float(idx.times[0])
     t1 = float(idx.times[-1])
 
-    grid, meta = compute_tile(mixed_file, t0, t1, 200, "amplitude", mimo=(2, 2))
+    grid, meta = compute_tile(mixed_file, t0, t1, 200, "amplitude", mimo=(1, 1))
     assert meta["frames_decoded"] == 1
     assert meta["filled_columns"] == 0  # nothing here is a sampling gap
-    # Most columns should be NaN (only the one with the 2x2 frame is finite).
+    # Most columns should be NaN (only the one with the 1x1 frame is finite).
     finite_cols = np.isfinite(grid).any(axis=0).sum()
     assert finite_cols <= 1
 
 
-def test_filtered_tile_fills_gaps_but_not_filter_holes() -> None:
+def test_filtered_tile_fills_gaps_but_not_filter_holes(tmp_path: Path) -> None:
     """A filter narrows which columns the time-gap fill may touch, and no
     longer switches the fill off.
 
     A column the filter emptied — frames were there, none passed — stays NaN:
     an intentional omission, not a sampling gap. A column holding no frames at
-    all is a sampling gap and gets filled like any other. capture.dat
-    interleaves two senders, so filtering to one produces both kinds at once.
+    all is a sampling gap and gets filled like any other. The capture here
+    interleaves two senders 50 ms apart and drops both for 250 ms every
+    second, so filtering to one produces both kinds at once.
     """
+    times, macs = [], []
+    for k in range(200):
+        if k % 10 in (5, 6):
+            continue
+        times += [100 * k, 100 * k + 50]
+        macs += [MAC, MAC_B]
+    path = tmp_path / "two_senders.bin"
+    path.write_bytes(b"".join(frame_groups(times, macs)))
+
     reset_tile_caches()
-    idx = FrameIndex(CAPTURE)
-    mac = "08:bf:b8:95:80:04"
+    idx = MTKIndex(path)
     t0, t1 = float(idx.times[0]), float(idx.times[-1])
     width = 500
 
-    grid, meta = compute_tile(CAPTURE, t0, t1, width, "amplitude", source_mac=mac)
+    grid, meta = compute_tile(path, t0, t1, width, "amplitude", source_mac=MAC)
 
     times = np.asarray(idx.times)
-    kept = times[np.array([m == mac for m in idx.source_macs])]
+    kept = times[np.array([m == MAC for m in idx.source_macs])]
     # Columns are lattice columns, so the edges come from the tile rather than
     # from the window that was requested.
     edges = meta["t0"] + np.arange(grid.shape[1] + 1) * meta["dt"]
@@ -235,35 +217,31 @@ def test_filtered_tile_fills_gaps_but_not_filter_holes() -> None:
     assert meta["filled_columns"] > 0, "filter still suppresses the gap fill"
 
 
-def test_tile_unfiltered_fills_sampling_gaps(mixed_file: Path) -> None:
-    """Without a filter, sampling gaps get filled (current behavior).
+def test_tile_unfiltered_needs_no_fill_where_every_column_has_frames(mtk_capture: Path) -> None:
+    """Without a filter, a column holding a frame is never counted as filled.
 
-    Uses capture.dat (1101 frames) so width=200 < total_in_range and real
-    sampling gaps exist between columns.
+    ``mtk_capture`` (1101 frames over 220 s) at width=200: every column covers
+    several frames, so no column is empty and nothing needs filling.
     """
     reset_tile_caches()
-    idx = FrameIndex(CAPTURE)
+    idx = MTKIndex(mtk_capture)
     t0 = float(idx.times[0])
     t1 = float(idx.times[-1])
 
-    grid, meta = compute_tile(CAPTURE, t0, t1, 200, "amplitude")
-    assert meta["frames_decoded"] == 1101
-    # 1101 frames spread over 200 columns -> columns cover ~5 frames each, so
-    # every column receives at least one frame and no gaps need filling.
-    # Sanity check: filled_columns reflects that no fill was needed.
+    grid, meta = compute_tile(mtk_capture, t0, t1, 200, "amplitude")
+    assert meta["frames_decoded"] == idx.count == 1101
+    assert np.isfinite(grid).any(axis=0).all()
     assert meta["filled_columns"] == 0
 
 
 def test_tile_unfiltered_fills_gaps_on_sparse_capture(mixed_file: Path) -> None:
-    """A synthetic sparse capture exercises the gap fill path.
+    """A sparse capture exercises the gap fill path.
 
-    Build a 6-frame capture whose frames are far apart relative to the column
-    width so most columns receive no frame and must borrow from neighbours.
+    ``mixed_file``'s two bursts are far apart relative to the column width, so
+    the columns between them receive no frame and must borrow from neighbours.
     """
-    # Reuse mixed_file but request fewer columns than frames so width is not
-    # capped to total_in_range, then check that fill fires on the gaps.
     reset_tile_caches()
-    idx = FrameIndex(mixed_file)
+    idx = MTKIndex(mixed_file)
     t0 = float(idx.times[0])
     t1 = float(idx.times[-1])
 
@@ -271,6 +249,7 @@ def test_tile_unfiltered_fills_gaps_on_sparse_capture(mixed_file: Path) -> None:
     # sampling gap.
     grid, meta = compute_tile(mixed_file, t0, t1, 5, "amplitude")
     assert meta["frames_decoded"] == 6
+    assert meta["filled_columns"] > 0
     # Unfiltered, every column either holds a frame or borrows from its
     # neighbours -- none is left blank.
     finite_cols = int(np.isfinite(grid).any(axis=0).sum())
@@ -280,7 +259,7 @@ def test_tile_unfiltered_fills_gaps_on_sparse_capture(mixed_file: Path) -> None:
 def test_tile_mac_filter(mixed_file: Path) -> None:
     """MAC filter narrows decoded frames to that MAC's frames."""
     reset_tile_caches()
-    idx = FrameIndex(mixed_file)
+    idx = MTKIndex(mixed_file)
     macs = list(dict.fromkeys(idx.source_macs))
     mac = macs[0]
     expected = sum(1 for m in idx.source_macs if m == mac)
@@ -300,13 +279,13 @@ def test_tile_mac_filter(mixed_file: Path) -> None:
 
 def test_tile_endpoint_mimo_filter(mixed_file: Path) -> None:
     client = TestClient(app)
-    idx = FrameIndex(mixed_file)
+    idx = MTKIndex(mixed_file)
     t0 = float(idx.times[0])
     t1 = float(idx.times[-1])
 
     r = client.get("/api/tile", params={
         "path": str(mixed_file),
-        "t0": t0, "t1": t1, "width": 200, "metric": "amplitude", "mimo": "2x2",
+        "t0": t0, "t1": t1, "width": 200, "metric": "amplitude", "mimo": "1x1",
     })
     assert r.status_code == 200
     frames = int(r.headers["X-Tile-Frames"])
@@ -315,7 +294,7 @@ def test_tile_endpoint_mimo_filter(mixed_file: Path) -> None:
 
 def test_tile_endpoint_mac_filter(mixed_file: Path) -> None:
     client = TestClient(app)
-    idx = FrameIndex(mixed_file)
+    idx = MTKIndex(mixed_file)
     macs = list(dict.fromkeys(idx.source_macs))
     mac = macs[0]
     expected = sum(1 for m in idx.source_macs if m == mac)
@@ -336,21 +315,27 @@ def test_tile_endpoint_mac_filter(mixed_file: Path) -> None:
 # ----------------------------------------------------------------------- #
 
 
-def test_captures_endpoint_lists_capture_files() -> None:
-    """GET /api/captures returns .dat and .bin from captures/, mtime desc.
+def test_captures_endpoint_lists_capture_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """GET /api/captures returns the .bin (MediaTek) files under captures/, mtime desc.
 
-    .dat is FeitCSI, .bin is MediaTek; both are selectable in the UI.
+    Anything else beside them is not a capture and is not listed.
     """
-    client = TestClient(app)
-    r = client.get("/api/captures")
+    import os
+
+    import backend.app as app_mod
+    root = tmp_path / "captures"
+    root.mkdir()
+    for i, name in enumerate(("old.bin", "new.bin", "notes.txt", "capture.dat")):
+        (root / name).write_bytes(b"\x01" * 16)
+        os.utime(root / name, (1_000_000 + i, 1_000_000 + i))
+    monkeypatch.setattr(app_mod, "CAPTURES_DIR", root)
+
+    r = TestClient(app).get("/api/captures")
     assert r.status_code == 200
     caps = r.json()
 
-    cap_names = {c["filename"] for c in caps}
-    assert "capture.dat" in cap_names
-
+    assert [c["filename"] for c in caps] == ["new.bin", "old.bin"]
     for c in caps:
-        assert c["filename"].endswith((".dat", ".bin"))
         assert c["size_bytes"] > 0
         assert "path" in c
         assert "mtime" in c
@@ -380,9 +365,9 @@ def nested_captures(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     import backend.app as app_mod
     root = tmp_path / "captures"
     (root / "2026-08" / "day1").mkdir(parents=True)
-    (root / "top.dat").write_bytes(b"\x01" * 16)
+    (root / "top.bin").write_bytes(b"\x01" * 16)
     (root / "2026-08" / "mid.bin").write_bytes(b"\x02" * 16)
-    (root / "2026-08" / "day1" / "deep.dat").write_bytes(b"\x03" * 16)
+    (root / "2026-08" / "day1" / "deep.bin").write_bytes(b"\x03" * 16)
     monkeypatch.setattr(app_mod, "CAPTURES_DIR", root)
     return root
 
@@ -391,11 +376,11 @@ def test_captures_endpoint_recurses_into_subdirectories(nested_captures: Path) -
     """Nested captures are listed, named relative to captures/.
 
     A bare name would collide across subdirectories; the relative path is what
-    makes two files called capture.dat distinguishable in the dropdown.
+    makes two files of the same name distinguishable in the dropdown.
     """
     caps = TestClient(app).get("/api/captures").json()
     names = {c["filename"] for c in caps}
-    assert names == {"top.dat", "2026-08/mid.bin", "2026-08/day1/deep.dat"}
+    assert names == {"top.bin", "2026-08/mid.bin", "2026-08/day1/deep.bin"}
 
     # path stays absolute -- it is what the client sends back to /api/tile.
     for c in caps:
@@ -413,11 +398,11 @@ def test_captures_endpoint_descends_symlinked_directory(nested_captures: Path,
     """
     archive = tmp_path / "archive" / "inner"
     archive.mkdir(parents=True)
-    (archive / "mounted.dat").write_bytes(b"\x04" * 16)
+    (archive / "mounted.bin").write_bytes(b"\x04" * 16)
     (nested_captures / "link").symlink_to(tmp_path / "archive")
 
     names = {c["filename"] for c in TestClient(app).get("/api/captures").json()}
-    assert "link/inner/mounted.dat" in names
+    assert "link/inner/mounted.bin" in names
 
 
 def test_captures_endpoint_survives_symlink_cycle(nested_captures: Path) -> None:
@@ -426,17 +411,17 @@ def test_captures_endpoint_survives_symlink_cycle(nested_captures: Path) -> None
 
     caps = TestClient(app).get("/api/captures").json()
     names = {c["filename"] for c in caps}
-    assert "top.dat" in names
+    assert "top.bin" in names
     # Every entry appears exactly once despite the cycle.
     assert len(names) == len(caps)
 
 
 def test_captures_endpoint_skips_broken_symlink(nested_captures: Path) -> None:
     """A dangling link is dropped from the listing rather than erroring."""
-    (nested_captures / "dangling.dat").symlink_to(nested_captures / "gone.dat")
+    (nested_captures / "dangling.bin").symlink_to(nested_captures / "gone.bin")
 
     names = {c["filename"] for c in TestClient(app).get("/api/captures").json()}
-    assert "dangling.dat" not in names
+    assert "dangling.bin" not in names
 
 
 def test_captures_endpoint_honours_depth_cap(nested_captures: Path,
@@ -446,14 +431,14 @@ def test_captures_endpoint_honours_depth_cap(nested_captures: Path,
     monkeypatch.setattr(app_mod, "MAX_CAPTURE_DEPTH", 0)
 
     names = {c["filename"] for c in TestClient(app).get("/api/captures").json()}
-    assert names == {"top.dat"}
+    assert names == {"top.bin"}
 
 
 def test_resolve_accepts_captures_relative_nested_path(nested_captures: Path) -> None:
-    """'subdir/file.dat' resolves against captures/, as /api/captures names it."""
+    """'subdir/file.bin' resolves against captures/, as /api/captures names it."""
     from backend.app import resolve_capture_path
-    resolved = resolve_capture_path("2026-08/day1/deep.dat")
-    assert resolved == (nested_captures / "2026-08" / "day1" / "deep.dat").resolve()
+    resolved = resolve_capture_path("2026-08/day1/deep.bin")
+    assert resolved == (nested_captures / "2026-08" / "day1" / "deep.bin").resolve()
 
 
 def test_resolve_still_accepts_absolute_path(nested_captures: Path) -> None:
@@ -467,7 +452,7 @@ def test_resolve_rejects_missing_nested_path(nested_captures: Path) -> None:
     """A nested path that exists in neither location is a 404."""
     from backend.app import resolve_capture_path
     with pytest.raises(HTTPException) as exc:
-        resolve_capture_path("2026-08/nope.dat")
+        resolve_capture_path("2026-08/nope.bin")
     assert exc.value.status_code == 404
 
 
@@ -478,7 +463,7 @@ def test_resolve_rejects_missing_nested_path(nested_captures: Path) -> None:
 
 def test_parse_mac_filter_treats_all_as_no_filter() -> None:
     """'all' must mean 'every sender', not a literal address to match."""
-    from backend.index import parse_mac_filter
+    from backend.mtk import parse_mac_filter
 
     assert parse_mac_filter("all") is None
     assert parse_mac_filter(None) is None
@@ -552,9 +537,9 @@ def test_api_refuses_path_outside_roots() -> None:
 
 
 def test_resolve_accepts_legacy_captures_prefix(nested_captures: Path) -> None:
-    """'captures/x.dat' still works -- DEFAULT_PATH and the README spell it so."""
+    """'captures/x.bin' still works -- the README spells it so."""
     from backend.app import resolve_capture_path
-    assert resolve_capture_path("captures/top.dat") == (nested_captures / "top.dat").resolve()
+    assert resolve_capture_path("captures/top.bin") == (nested_captures / "top.bin").resolve()
 
 
 def test_resolve_follows_symlink_pointing_outside_root(nested_captures: Path,
@@ -567,16 +552,16 @@ def test_resolve_follows_symlink_pointing_outside_root(nested_captures: Path,
     from backend.app import resolve_capture_path
     outside = tmp_path / "elsewhere"
     outside.mkdir()
-    target = outside / "mounted.dat"
+    target = outside / "mounted.bin"
     target.write_bytes(b"\x05" * 16)
-    (nested_captures / "linked.dat").symlink_to(target)
+    (nested_captures / "linked.bin").symlink_to(target)
 
-    assert resolve_capture_path("linked.dat") == target.resolve()
+    assert resolve_capture_path("linked.bin") == target.resolve()
 
 
 def test_capture_roots_reads_env_var(monkeypatch: pytest.MonkeyPatch,
                                      tmp_path: Path) -> None:
-    """Extra roots come from FEITCSI_CAPTURE_ROOTS, os.pathsep-separated."""
+    """Extra roots come from CSI_CAPTURE_ROOTS, os.pathsep-separated."""
     import os
 
     from backend.app import CAPTURES_DIR, ROOTS_ENV_VAR, capture_roots
@@ -591,10 +576,10 @@ def test_extra_root_is_readable(monkeypatch: pytest.MonkeyPatch, tmp_path: Path)
     from backend.app import ROOTS_ENV_VAR, resolve_capture_path
     mount = tmp_path / "mount"
     mount.mkdir()
-    (mount / "m.dat").write_bytes(b"\x06" * 16)
-    (tmp_path / "sibling.dat").write_bytes(b"\x07" * 16)
+    (mount / "m.bin").write_bytes(b"\x06" * 16)
+    (tmp_path / "sibling.bin").write_bytes(b"\x07" * 16)
     monkeypatch.setenv(ROOTS_ENV_VAR, str(mount))
 
-    assert resolve_capture_path(str(mount / "m.dat")) == (mount / "m.dat").resolve()
+    assert resolve_capture_path(str(mount / "m.bin")) == (mount / "m.bin").resolve()
     with pytest.raises(HTTPException):
-        resolve_capture_path(str(tmp_path / "sibling.dat"))
+        resolve_capture_path(str(tmp_path / "sibling.bin"))

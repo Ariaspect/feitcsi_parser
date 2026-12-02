@@ -1,7 +1,7 @@
 """Pre-aggregated tile serving for offline capture exploration.
 
-Builds display-resolution grids from arbitrary time ranges of a FeitCSI
-capture. Cost per request is bounded: the output grid never exceeds the
+Builds display-resolution grids from arbitrary time ranges of a MediaTek
+capture (``backend.mtk``). Cost per request is bounded: the output grid never exceeds the
 requested width whatever the view covers, and each chunk of it decodes at most
 ``CHUNK_FRAME_BUDGET`` frames.
 
@@ -12,7 +12,7 @@ smallest lattice-aligned range containing the request, reports it in
 
 Three caches keep repeated work cheap:
 
-* ``FrameIndex`` objects are cached per path (``extend()`` on each request so a
+* ``MTKIndex`` objects are cached per path (``extend()`` on each request so a
   growing capture stays current without a full rescan).
 * Decoded blocks (contiguous runs of ``BLOCK_SIZE`` frames) are cached in an
   LRU keyed by ``(path, metric, block_index, frames_in_that_block)``. Keying
@@ -43,9 +43,7 @@ from typing import NamedTuple
 import numpy as np
 
 from . import agc, mtk, presence
-from .batch import decode_frames as _decode_feitcsi
 from .cir import cir_relative_db, cir_rows
-from .index import FrameIndex
 from .doppler import (
     DEFAULT_MAX_GAP_FRACTION,
     DEFAULT_ZERO_PAD,
@@ -56,37 +54,23 @@ from .doppler import (
 )
 from .phase import unwrap_time
 from .spectro import coherent_gain, stft_complex
-from .ratio import (
-    CONTEXT_FRAMES,
-    Reference,
-    build_reference,
-    correct_ratio_amplitude,
-    correct_ratio_phase,
-)
 
 
 class Derived(NamedTuple):
     """How a derived metric is built from other metrics.
 
     ``bases`` may name base metrics or other derived ones — they are resolved
-    recursively, so the time-unwrapped ratio can be built on the corrected
-    ratio without either knowing about the other.
+    recursively, so a view can be built on another derived view without
+    either knowing about the other.
 
     ``needs_times`` metrics receive the decoded frames' timestamps as a
     keyword argument. Anything segmenting on capture gaps needs them, and the
     frame values alone cannot supply them.
-
-    ``needs_reference`` metrics receive the capture's ``Reference`` and a
-    ``native`` flag saying whether consecutive rows are consecutive frames.
-    They are the ones whose answer would otherwise depend on which frames the
-    view happened to contain — see ``backend.ratio``. They are also the ones
-    decoded with a context margin, since their transform reads neighbours.
     """
 
     bases: tuple[str, ...]
     transform: Callable[..., np.ndarray]
     needs_times: bool = False
-    needs_reference: bool = False
     # False for a transform that changes what a row *is* — the CIR's rows are
     # delay taps, not subcarriers, so a base's per-subcarrier NaN pattern
     # (guard band, dropped pilots) has no counterpart to preserve. What must
@@ -100,35 +84,18 @@ BASE_METRICS = ("amplitude", "phase", "csi_ratio_amplitude", "csi_ratio_phase")
 # Metrics derived from base metrics by a transform, mapped to
 # (base metrics, transform). The transform receives the named base blocks as
 # positional arguments, so a metric can be derived from more than one — the
-# swap correction needs the ratio phase to decide which frames to flip even
-# when it is the amplitude being corrected.
+# CIR needs both planes of the ratio to rebuild it as a complex number.
 #
 # Derived blocks are computed from decoded blocks rather than from the
 # payload, and only when actually requested — an unopened derived panel costs
 # nothing.
 DERIVED_METRICS: dict[str, Derived] = {
-    # Both corrected metrics take phase *and* amplitude. The swap negates both,
-    # and only the amplitude says which side of a boundary is the right way up
-    # — its profile shape is fixed by the antennas, not by the moving channel.
-    "csi_ratio_phase_corrected": Derived(
-        ("csi_ratio_phase", "csi_ratio_amplitude"),
-        correct_ratio_phase,
-        needs_reference=True,
-    ),
-    "csi_ratio_amplitude_corrected": Derived(
-        ("csi_ratio_amplitude", "csi_ratio_phase"),
-        correct_ratio_amplitude,
-        needs_reference=True,
-    ),
-    # Time-axis unwrapping is built on the raw ratio, like everything else
-    # here. It was built on the corrected one while Intel captures were the
-    # subject: there, 1.2% of frame-to-frame steps exceed pi outright, and each
-    # one an unwrapper misreads offsets everything after it by 2*pi for good.
-    # MediaTek does not swap. Measured across four MTK captures, ~7900 frames
-    # of one transmitter each, not one transition has a median step past pi/2
-    # -- against 0.78% and 15.30% on two Intel captures -- so the correction
-    # this used to sit on is a no-op that costs a reference decode and makes
-    # the panel demand a selected transmitter to draw at all.
+    # Time-axis unwrapping on the ratio as decoded. Every frame-to-frame step
+    # past pi is one an unwrapper misreads, and each misread offsets
+    # everything after it by 2*pi for good -- so this is only safe because the
+    # MediaTek ratio does not jump. Measured across four MTK captures, ~7900
+    # frames of one transmitter each, not one transition has a median step
+    # past pi/2 -- no frame arrived with its two transmit chains exchanged.
     #
     # What remains is the honest residual: 0.207% of individual
     # subcarrier-transitions still exceed pi/2 and 0.027% exceed 0.9*pi, from
@@ -146,9 +113,6 @@ DERIVED_METRICS: dict[str, Derived] = {
     # jitter redistributes energy across every tap on every frame, and the
     # ratio is what cancels it. See backend.cir; the cost is that a peak here
     # is a delay at which the two chains disagree, not a reflector's range.
-    #
-    # Built on the raw ratio rather than the swap-corrected one, like every
-    # other panel here, so it needs no Reference.
     "csi_cir": Derived(
         ("csi_ratio_amplitude", "csi_ratio_phase"),
         cir_relative_db,
@@ -159,7 +123,7 @@ DERIVED_METRICS: dict[str, Derived] = {
 TILE_METRICS = BASE_METRICS + tuple(DERIVED_METRICS)
 
 
-def metric_rows(metric: str, index: FrameIndex | mtk.MTKIndex) -> int:
+def metric_rows(metric: str, index: mtk.MTKIndex) -> int:
     """How many rows *metric* emits.
 
     Nearly always the subcarrier count, because nearly every metric keeps one
@@ -174,22 +138,6 @@ def metric_rows(metric: str, index: FrameIndex | mtk.MTKIndex) -> int:
     return index.num_subcarriers
 
 
-def _needs_reference(metric: str) -> bool:
-    """True if *metric* or anything it is derived from needs a Reference.
-
-    The recursion is not decoration. A metric can inherit the need without
-    correcting anything itself, simply by being built on one that does — as
-    ``csi_ratio_phase_time_unwrapped`` was until it moved onto the raw ratio.
-    Only the two corrected metrics answer True today, and a view derived from
-    either of them tomorrow gets the reference without anyone remembering to
-    wire it.
-    """
-    derived = DERIVED_METRICS.get(metric)
-    if derived is None:
-        return False
-    return derived.needs_reference or any(_needs_reference(m) for m in derived.bases)
-
-
 # Base metrics the AGC gain table touches. Only ``amplitude``: the CSI ratio
 # divides the common gain out and is 17x less affected, and the effect of a
 # gain step on phase has not been measured -- see ``backend.agc``.
@@ -199,11 +147,11 @@ AGC_BASE_METRICS = ("amplitude",)
 def _agc_affected(metric: str) -> bool:
     """True if *metric* or anything it is derived from carries the correction.
 
-    Recursive for the same reason ``_needs_reference`` is: a derived metric
-    built on ``amplitude`` would change with a corrected amplitude and has to
-    be keyed on the table it was built under without anyone wiring it by hand.
-    None is today (``csi_cir`` is built on the ratio), so only ``amplitude``
-    itself carries it.
+    Recursive because a metric can inherit the correction without applying it
+    itself: a derived metric built on ``amplitude`` would change with a
+    corrected amplitude and has to be keyed on the table it was built under
+    without anyone wiring it by hand. None is today (``csi_cir`` is built on
+    the ratio), so only ``amplitude`` itself carries it.
     """
     if metric in AGC_BASE_METRICS:
         return True
@@ -220,7 +168,6 @@ def _agc_affected(metric: str) -> bool:
 MAX_HOLD_METRICS = (
     "amplitude",
     "csi_ratio_amplitude",
-    "csi_ratio_amplitude_corrected",
 )
 
 # csi_cir is deliberately NOT max-held, though it was while it carried a raw
@@ -243,7 +190,7 @@ MAX_HOLD_METRICS = (
 # through the cut. Every other metric here — including the time-unwrapped
 # view, whose whole point is to no longer be an angle on a circle — is a plain
 # number and takes ordinary linear interpolation.
-CIRCULAR_METRICS = ("phase", "csi_ratio_phase", "csi_ratio_phase_corrected")
+CIRCULAR_METRICS = ("phase", "csi_ratio_phase")
 
 
 # ----------------------------------------------------------------------- #
@@ -532,82 +479,11 @@ _stats_lock = threading.Lock()
 
 
 # ----------------------------------------------------------------------- #
-#  FrameIndex cache                                                       #
+#  Index cache                                                            #
 # ----------------------------------------------------------------------- #
 
-_index_cache: dict[Path, FrameIndex] = {}
+_index_cache: dict[Path, mtk.MTKIndex] = {}
 _index_lock = threading.Lock()
-
-# Frames decoded to measure a capture's orientation reference. They are drawn
-# evenly across the whole capture rather than from one stretch, so a single
-# badly-oriented block cannot carry the median. A few thousand is ample —
-# every 2000-frame chunk of the captures at hand correlates +0.955 or better
-# with the file's own profile.
-REFERENCE_SAMPLE = 4096
-
-# Orientation references, keyed by (path, file size, filter). One decode of
-# REFERENCE_SAMPLE frames per capture per filter, then every tile of that
-# capture is judged against the same absolute orientation no matter what the
-# view is showing. File size is in the key for the same reason as in the
-# block cache: a rewritten or truncated file must not serve a stale one.
-_ref_cache: dict[tuple, Reference | None] = {}
-_ref_lock = threading.Lock()
-
-
-def get_reference(
-    path: Path,
-    index: FrameIndex,
-    file_size: int,
-    *,
-    mimo: tuple[int, int] | None = None,
-    source_mac: str | None = None,
-    interpolate: bool = True,
-) -> Reference | None:
-    """Return the cached orientation reference for this capture and filter.
-
-    The reference is per transmitter, because the band profile it anchors
-    against is a property of one pair of antennas — blending two senders'
-    profiles together anchors to neither.
-
-    So a *source_mac* is required, and without one this returns ``None``.
-    That is the whole gate on whether the ratio gets corrected at all: on an
-    interleaved capture the correction is very nearly a no-op anyway, because
-    ``_chain`` fits adjacent pairs and 86-93% of those pairs are two
-    different senders, so the confidence gate declines. Measured on an hour
-    of frames, single-sender correction leaves 0.3-0.6% of steps above pi/2
-    where interleaved leaves 11.2-11.6% — against 12.4-13.2% uncorrected.
-    Running it there buys almost nothing and reports a correction that did
-    not happen, so it is not run.
-
-    ``None`` also comes back when the sender's own band is too flat to
-    correlate against, or its phase names no clear direction. Either way the
-    caller leaves the ratio alone and the tile reports ``anchored: False``.
-    """
-    if source_mac is None or not source_mac.strip():
-        return None
-
-    key = (str(path), file_size, mimo, source_mac, interpolate)
-    with _ref_lock:
-        if key in _ref_cache:
-            return _ref_cache[key]
-
-    ids = np.flatnonzero(index.filter_mask(mimo=mimo, source_mac=source_mac))
-
-    if len(ids) == 0:
-        ref = None
-    else:
-        picks = np.unique(
-            np.linspace(0, len(ids) - 1, min(REFERENCE_SAMPLE, len(ids))).astype(np.int64)
-        )
-        _, _, ratio_amp, ratio_phase = decode_frames(
-            path, index, ids[picks], interpolate=interpolate
-        )
-        ref = build_reference(ratio_amp, ratio_phase)
-
-    with _ref_lock:
-        _ref_cache[key] = ref
-    return ref
-
 
 # Frames the gain table is measured over: GAIN_CHUNKS stretches of
 # GAIN_CHUNK_FRAMES CONSECUTIVE frames, spread evenly across the capture.
@@ -632,8 +508,7 @@ _gain_lock = threading.Lock()
 
 def get_gain_table(
     path: Path,
-    index: FrameIndex | mtk.MTKIndex,
-    file_size: int = 0,
+    index: mtk.MTKIndex,
     *,
     interpolate: bool = True,
 ) -> "agc.GainTable | None":
@@ -641,7 +516,7 @@ def get_gain_table(
 
     Measured on the DOMINANT PEER's full-width frames only, and deliberately
     not on whatever the caller is currently filtering to. Two reasons, and
-    both are the same reason ``get_reference`` is per transmitter:
+    both come down to a profile having to belong to one pair of antennas:
 
     * A frame from another sender differs from its neighbours by the channel
       to that sender, not by the gain step. Pooling senders would book that
@@ -651,20 +526,12 @@ def get_gain_table(
       (see ``mtk.decode_frames``), so its profile differs from a full-width
       one everywhere. It would read as a phantom gain state worth several dB.
 
-    Restricted to MediaTek captures because that is where the effect was
-    measured -- 36 September captures, see ``backend.agc``. The mechanism is
-    not MediaTek-specific and an Intel capture may well show it, but running
-    an unmeasured correction on one would be guessing, so those are left
-    alone and the table comes back ``None``.
+    Measured on 36 September captures, see ``backend.agc``.
 
-    *file_size* is accepted for symmetry with ``get_reference`` and ignored:
-    this cache is keyed on a coarsened frame count instead, so a growing
-    capture re-measures every ``GAIN_REFRESH_FRAMES`` frames rather than on
-    every poll.
+    Cached on a coarsened frame count rather than on the file size, so a
+    growing capture re-measures every ``GAIN_REFRESH_FRAMES`` frames rather
+    than on every poll.
     """
-    if not isinstance(index, mtk.MTKIndex):
-        return None
-
     key = (str(path), index.count // GAIN_REFRESH_FRAMES, interpolate)
     with _gain_lock:
         if key in _gain_cache:
@@ -709,10 +576,10 @@ def get_gain_table(
 def _gain_tag(table: "agc.GainTable | None") -> int | None:
     """Identity of a ``GainTable``, for cache keying.
 
-    Same job as ``_reference_tag``: a block corrected against one table must
-    not be served once the table has changed, and a growing capture
-    re-measures it. Keyed on the contents rather than on the file size, so a
-    poll that leaves the table identical keeps every corrected block.
+    A block corrected against one table must not be served once the table has
+    changed, and a growing capture re-measures it. Keyed on the contents
+    rather than on the file size, so a poll that leaves the table identical
+    keeps every corrected block.
     """
     if table is None:
         return None
@@ -722,29 +589,25 @@ def _gain_tag(table: "agc.GainTable | None") -> int | None:
 
 
 def decode_frames(path, index, frame_ids, **kwargs):
-    """Decode via whichever reader owns *index*.
-
-    The two readers produce the same four float32 arrays; everything above
-    this line is format-blind.
-    """
-    if isinstance(index, mtk.MTKIndex):
-        return mtk.decode_frames(path, index, frame_ids, **kwargs)
-    return _decode_feitcsi(path, index, frame_ids, **kwargs)
+    """``mtk.decode_frames``: the four float32 planes (amplitude, phase, ratio amplitude, ratio phase)."""
+    return mtk.decode_frames(path, index, frame_ids, **kwargs)
 
 
-def get_index(path: Path) -> FrameIndex | mtk.MTKIndex:
+def get_index(path: Path) -> mtk.MTKIndex:
     """Return the shared index for *path*, extending it if it exists.
 
-    Mirrors the ``get_stream`` registry pattern in ``backend.stream``: the
-    first call builds a full FrameIndex, subsequent calls call ``extend()``
-    to pick up appended frames without a full rescan.  Truncation triggers a
-    rebuild inside ``extend()``.
+    The first call builds a full ``MTKIndex``, subsequent calls call
+    ``extend()`` to pick up appended frames without a full rescan. Truncation
+    triggers a rebuild inside ``extend()``. Raises ``ValueError`` for a file
+    that is not a MediaTek capture.
     """
     path = Path(path)
     with _index_lock:
         idx = _index_cache.get(path)
         if idx is None:
-            idx = mtk.MTKIndex(path) if mtk.can_read(path) else FrameIndex(path)
+            if not mtk.can_read(path):
+                raise ValueError(f"{path.name} is not a MediaTek capture")
+            idx = mtk.MTKIndex(path)
             _index_cache[path] = idx
         else:
             before = idx.count
@@ -758,11 +621,9 @@ def get_index(path: Path) -> FrameIndex | mtk.MTKIndex:
 
 
 def reset_tile_caches() -> None:
-    """Drop every cached FrameIndex, decoded block, chunk and scale sample."""
+    """Drop every cached index, decoded block, chunk and scale sample."""
     with _index_lock:
         _index_cache.clear()
-    with _ref_lock:
-        _ref_cache.clear()
     with _gain_lock:
         _gain_cache.clear()
     with _static_lock:
@@ -780,10 +641,9 @@ def reset_tile_caches() -> None:
 
 def _decode_block_cached(
     path: Path,
-    index: FrameIndex,
+    index: mtk.MTKIndex,
     block_idx: int,
     metric: str,
-    reference: Reference | None = None,
     interpolate: bool = True,
     gain: "agc.GainTable | None" = None,
 ) -> np.ndarray:
@@ -797,12 +657,6 @@ def _decode_block_cached(
     is shared — and cached under its own key. Deriving lazily rather than
     alongside the base decode keeps the cache from carrying transforms of
     blocks nobody asked to see.
-
-    A ``needs_reference`` metric is derived over a context margin taken from
-    the neighbouring blocks, then trimmed back. Its transform judges a frame
-    against its neighbours, and without the margin the frames at a block
-    boundary would be decided on half of them — visible as a speckled seam
-    every BLOCK_SIZE frames.
 
     *gain* is the capture's AGC table. It is applied to ``amplitude`` as it
     comes out of the decode, so every view built on it — the panel, the CIR,
@@ -829,33 +683,16 @@ def _decode_block_cached(
     if derived is not None:
         start = block_idx * BLOCK_SIZE
         stop = start + n_block
-        if derived.needs_reference:
-            lead = min(CONTEXT_FRAMES, start)
-            trail = min(CONTEXT_FRAMES, total - stop)
-            bases = [
-                _base_with_context(
-                    path, index, block_idx, m, lead, trail, reference,
-                    interpolate=interpolate, gain=gain,
-                )
-                for m in derived.bases
-            ]
-            # native=False with no reference makes the transform an identity:
-            # nothing left that could decide anything, so decide nothing.
-            block = derived.transform(
-                *bases, reference=reference, native=reference is not None
-            )[lead : lead + (stop - start)]
+        bases = [
+            _decode_block_cached(
+                path, index, block_idx, m, interpolate=interpolate, gain=gain,
+            )
+            for m in derived.bases
+        ]
+        if derived.needs_times:
+            block = derived.transform(*bases, times=index.times[start:stop])
         else:
-            bases = [
-                _decode_block_cached(
-                    path, index, block_idx, m, reference,
-                    interpolate=interpolate, gain=gain,
-                )
-                for m in derived.bases
-            ]
-            if derived.needs_times:
-                block = derived.transform(*bases, times=index.times[start:stop])
-            else:
-                block = derived.transform(*bases)
+            block = derived.transform(*bases)
         _block_cache.put(key, block)
         return block
 
@@ -898,52 +735,10 @@ def _decode_block_cached(
     return _metrics[metric]
 
 
-def _base_with_context(
-    path: Path,
-    index: FrameIndex,
-    block_idx: int,
-    metric: str,
-    lead: int,
-    trail: int,
-    reference: Reference | None,
-    *,
-    interpolate: bool = True,
-    gain: "agc.GainTable | None" = None,
-) -> np.ndarray:
-    """One block of *metric* with *lead*/*trail* frames of its neighbours.
-
-    The neighbouring blocks come through the same cache, so the context is
-    usually free — and when it is not, it is a block the view is about to
-    want anyway.
-    """
-    parts = []
-    if lead:
-        prev = _decode_block_cached(
-            path, index, block_idx - 1, metric, reference,
-            interpolate=interpolate, gain=gain,
-        )
-        parts.append(prev[len(prev) - lead :])
-    parts.append(
-        _decode_block_cached(
-            path, index, block_idx, metric, reference,
-            interpolate=interpolate, gain=gain,
-        )
-    )
-    if trail:
-        nxt = _decode_block_cached(
-            path, index, block_idx + 1, metric, reference,
-            interpolate=interpolate, gain=gain,
-        )
-        parts.append(nxt[:trail])
-    return parts[0] if len(parts) == 1 else np.concatenate(parts)
-
-
 def _materialise(
     metric: str,
     available: dict[str, np.ndarray],
     times: np.ndarray,
-    reference: Reference | None = None,
-    native: bool = True,
 ) -> np.ndarray:
     """Resolve *metric* from already-decoded base arrays, deriving as needed.
 
@@ -957,10 +752,8 @@ def _materialise(
         return cached
 
     derived = DERIVED_METRICS[metric]
-    bases = [_materialise(m, available, times, reference, native) for m in derived.bases]
-    if derived.needs_reference:
-        out = derived.transform(*bases, reference=reference, native=native)
-    elif derived.needs_times:
+    bases = [_materialise(m, available, times) for m in derived.bases]
+    if derived.needs_times:
         out = derived.transform(*bases, times=times)
     else:
         out = derived.transform(*bases)
@@ -970,10 +763,9 @@ def _materialise(
 
 def _decode_via_blocks(
     path: Path,
-    index: FrameIndex,
+    index: mtk.MTKIndex,
     frame_ids: np.ndarray,
     metric: str,
-    reference: Reference | None = None,
     *,
     interpolate: bool = True,
     gain: "agc.GainTable | None" = None,
@@ -995,8 +787,7 @@ def _decode_via_blocks(
         block_start = block_idx * BLOCK_SIZE
 
         block = _decode_block_cached(
-            path, index, block_idx, metric, reference,
-            interpolate=interpolate, gain=gain,
+            path, index, block_idx, metric, interpolate=interpolate, gain=gain,
         )
 
         # How many of our frame_ids fall in this block? Bounded by what the
@@ -1167,7 +958,7 @@ _static_lock = threading.Lock()
 
 def get_static_profile(
     path: Path,
-    index: FrameIndex | mtk.MTKIndex,
+    index: mtk.MTKIndex,
     *,
     mimo: tuple[int, int] | None = None,
     source_mac: str | None = None,
@@ -1213,8 +1004,7 @@ def get_static_profile(
         chosen = ids[picks]
         try:
             ratio, _, _ = _complex_ratio_series(
-                path, index, chosen, index.times[chosen], interpolate,
-                mimo=mimo, source_mac=source_mac,
+                path, index, chosen, index.times[chosen], interpolate
             )
         except ValueError:
             ratio = None
@@ -1307,18 +1097,16 @@ def compute_doppler(
     ratio_series: np.ndarray | None = None
     if metric == DOPPLER_COMPLEX_METRIC:
         ratio_series, times, _ = _complex_ratio_series(
-            path, index, frame_ids, times, interpolate,
-            mimo=mimo, source_mac=source_mac,
+            path, index, frame_ids, times, interpolate
         )
         if times.size < 2:
             raise ValueError("no frames in range carry a two-antenna CSI ratio")
 
     # Sample rate comes from the whole (filtered) capture, not from the frames
     # in view. Taking it from the visible slice makes the frequency axis
-    # rescale as the user zooms: capture.dat's 1st-percentile interval is
-    # 0.42 ms, so a short slice that happens to contain a burst reports 1144 Hz
-    # against the capture's true 5.1 Hz, and the panel's Hz labels become
-    # nonsense. A filter may legitimately change the rate, so it is applied --
+    # rescale as the user zooms: a short slice that happens to contain a burst
+    # of closely spaced frames reports a rate far above the capture's, and the
+    # panel's Hz labels become nonsense. A filter may legitimately change the rate, so it is applied --
     # a time window may not.
     filtered_times = times_all[mask]
     _, fs = uniform_grid(filtered_times if filtered_times.size >= 2 else times)
@@ -1342,17 +1130,7 @@ def compute_doppler(
     gap_limit = gap_limit_for(times)
 
     if ratio_series is None:
-        reference = (
-            get_reference(
-                path, index, path.stat().st_size, mimo=mimo, source_mac=source_mac,
-                interpolate=interpolate,
-            )
-            if _needs_reference(metric)
-            else None
-        )
-        values = _decode_for_doppler(
-            path, index, frame_ids, metric, reference, interpolate
-        )
+        values = _decode_for_doppler(path, index, frame_ids, metric, interpolate)
         samples, fabricated = resample_uniform(
             times, values, grid_times, gap_limit
         )
@@ -1432,10 +1210,9 @@ def compute_doppler(
 
 def _decode_for_doppler(
     path: Path,
-    index: FrameIndex,
+    index: mtk.MTKIndex,
     frame_ids: np.ndarray,
     metric: str,
-    reference: Reference | None,
     interpolate: bool,
 ) -> np.ndarray:
     """Decode *metric* for *frame_ids* as ``(n_frames, n_subcarriers)``.
@@ -1445,9 +1222,7 @@ def _decode_for_doppler(
     """
     rows: list[np.ndarray] = []
     for block_idx in sorted({int(i) // BLOCK_SIZE for i in frame_ids}):
-        block = _decode_block_cached(
-            path, index, block_idx, metric, reference, interpolate=interpolate
-        )
+        block = _decode_block_cached(path, index, block_idx, metric, interpolate=interpolate)
         start = block_idx * BLOCK_SIZE
         wanted = frame_ids[(frame_ids >= start) & (frame_ids < start + BLOCK_SIZE)]
         # frame_ids was taken from an earlier observation of the index. If the
@@ -1464,17 +1239,7 @@ def _decode_for_doppler(
 
 
 # The two planes the complex ratio is rebuilt from (the complex Doppler panel),
-# and the reason both are the *raw* ones: the ratio is read as the NIC
-# delivered it, with no orientation inferred on its behalf. What that costs is
-# known: on Intel captures rx0 and rx1 trade places on some frames, and
-# uncorrected, 1.2% of frame-to-frame steps in the ratio phase exceed pi
-# outright -- a broadband impulse with energy inside 0.1-0.6 Hz, the band
-# respiration lives in. MediaTek captures do not swap. See backend.ratio.
-#
-# The pair moves together on purpose. A swap negates the phase *and* the dB
-# amplitude, so correcting one plane and not the other would pair a flipped
-# amplitude with an unflipped phase and produce a complex ratio the radio
-# never saw -- worse than either choice made consistently.
+# read as the radio delivered them: dB amplitude and phase of rx1/rx0.
 RATIO_PLANES: tuple[str, str] = (
     "csi_ratio_amplitude",
     "csi_ratio_phase",
@@ -1483,20 +1248,17 @@ RATIO_PLANES: tuple[str, str] = (
 
 def _complex_ratio_series(
     path: Path,
-    index: FrameIndex,
+    index: mtk.MTKIndex,
     frame_ids: np.ndarray,
     times: np.ndarray,
     interpolate: bool,
-    *,
-    mimo: tuple[int, int] | None,
-    source_mac: str | None,
 ) -> tuple[np.ndarray, np.ndarray, int]:
     """Decode ``frame_ids`` into the complex CSI ratio, frame by frame.
 
     The one place the ratio is rebuilt from its two stored planes, so the
     complex Doppler panel and any other reader cannot end up looking at
-    different series -- same metrics, same reference gate, same rule about
-    which frames are allowed to stay.
+    different series -- same metrics, same rule about which frames are
+    allowed to stay.
 
     Frames carrying no ratio at all are dropped rather than interpolated
     through. Dropping them lets the hole they leave be measured as a gap like
@@ -1506,20 +1268,8 @@ def _complex_ratio_series(
     Returns ``(ratio, times, n_without_ratio)``, the times being those of the
     frames that survived.
     """
-    reference = (
-        get_reference(
-            path, index, path.stat().st_size, mimo=mimo, source_mac=source_mac,
-            interpolate=interpolate,
-        )
-        if any(_needs_reference(m) for m in RATIO_PLANES)
-        else None
-    )
-    amplitude_db = _decode_for_doppler(
-        path, index, frame_ids, RATIO_PLANES[0], reference, interpolate
-    )
-    phase_rad = _decode_for_doppler(
-        path, index, frame_ids, RATIO_PLANES[1], reference, interpolate
-    )
+    amplitude_db = _decode_for_doppler(path, index, frame_ids, RATIO_PLANES[0], interpolate)
+    phase_rad = _decode_for_doppler(path, index, frame_ids, RATIO_PLANES[1], interpolate)
     ratio = presence.complex_ratio(amplitude_db, phase_rad)
 
     usable = np.isfinite(ratio).any(axis=1)
@@ -1566,20 +1316,6 @@ def _capture_gap_limit(times: np.ndarray, dt: float) -> float:
     return max(2.0 * float(np.percentile(diffs, 95)), dt)
 
 
-def _reference_tag(reference: Reference | None) -> int | None:
-    """Identity of a ``Reference``, for cache keying.
-
-    A chunk corrected against one orientation must not be served once the
-    orientation has changed. The reference is re-measured as a capture grows,
-    so keying chunks on the file size would discard every corrected chunk on
-    every poll; keying on the reference's own contents keeps them exactly as
-    long as they stay valid.
-    """
-    if reference is None:
-        return None
-    return hash((reference.amp_profile.tobytes(), complex(reference.phase_dir)))
-
-
 def _column_reduce(
     data: np.ndarray,
     decoded_times: np.ndarray,
@@ -1618,10 +1354,9 @@ def _column_reduce(
 
 def _decode_selection(
     path: Path,
-    index: FrameIndex,
+    index: mtk.MTKIndex,
     frame_ids: np.ndarray,
     metric: str,
-    reference: Reference | None,
     *,
     contiguous: bool,
     filtered: bool,
@@ -1632,17 +1367,16 @@ def _decode_selection(
     the selection allows it.
 
     A contiguous unfiltered run is what the block cache is keyed for. Anything
-    else — a filtered selection, or a stride-sampled one — is decoded directly
-    and told ``native=False``: its rows are not consecutive frames, so the
-    passes that compare a frame with its neighbour have nothing to compare
-    against.
+    else — a filtered selection, or a stride-sampled one — is decoded directly.
+    Its rows are not consecutive frames, so the AGC pass that compares a frame
+    with its neighbours has nothing to compare against there and applies only
+    the per-state offsets (see ``agc.apply_gain_table``).
     """
     if len(frame_ids) == 0:
         return np.empty((0, index.num_subcarriers), dtype=np.float32)
     if contiguous and not filtered:
         return _decode_via_blocks(
-            path, index, frame_ids, metric, reference, interpolate=interpolate,
-            gain=gain,
+            path, index, frame_ids, metric, interpolate=interpolate, gain=gain,
         )
     amp, phase, ratio_amp, ratio_phase = decode_frames(
         path, index, frame_ids, interpolate=interpolate
@@ -1661,26 +1395,18 @@ def _decode_selection(
         "csi_ratio_amplitude": ratio_amp,
         "csi_ratio_phase": ratio_phase,
     }
-    return _materialise(
-        metric,
-        available,
-        index.times[frame_ids],
-        reference,
-        native=contiguous and reference is not None,
-    )
+    return _materialise(metric, available, index.times[frame_ids])
 
 
 def _compute_chunk(
     path: Path,
-    index: FrameIndex,
+    index: mtk.MTKIndex,
     filtered_idxs: np.ndarray,
     filtered_times: np.ndarray,
     metric: str,
     level: int,
     chunk_index: int,
     *,
-    reference: Reference | None,
-    correcting: bool,
     filtered: bool,
     interpolate: bool,
     gap_limit: float,
@@ -1730,37 +1456,16 @@ def _compute_chunk(
     else:
         sel_ctx = np.arange(lo - lead, hi + trail, dtype=np.int64)
 
+    frame_ids = filtered_idxs[sel_ctx] if filtered else sel_ctx
     contiguous = bool(
-        len(sel_ctx) > 0 and sel_ctx[-1] - sel_ctx[0] + 1 == len(sel_ctx)
-    )
-
-    # A correcting metric reads neighbours, so an exact selection is decoded
-    # with a margin and trimmed: its edge frames then see the same neighbours
-    # a whole-capture pass would give them.
-    margin = CONTEXT_FRAMES if (correcting and exact) else 0
-    lo_ctx = max(0, int(sel_ctx[0]) - margin) if len(sel_ctx) else 0
-    hi_ctx = (
-        min(len(filtered_times), int(sel_ctx[-1]) + 1 + margin) if len(sel_ctx) else 0
-    )
-    if margin and contiguous:
-        decode_sel = np.arange(lo_ctx, hi_ctx, dtype=np.int64)
-        keep = slice(int(sel_ctx[0]) - lo_ctx, int(sel_ctx[0]) - lo_ctx + len(sel_ctx))
-    else:
-        decode_sel = sel_ctx
-        keep = slice(None)
-
-    frame_ids = filtered_idxs[decode_sel] if filtered else decode_sel
-    decode_contiguous = bool(
         len(frame_ids) > 0 and frame_ids[-1] - frame_ids[0] + 1 == len(frame_ids)
     )
     data = _decode_selection(
-        path, index, frame_ids, metric, reference,
-        contiguous=decode_contiguous, filtered=filtered, interpolate=interpolate,
+        path, index, frame_ids, metric,
+        contiguous=contiguous, filtered=filtered, interpolate=interpolate,
         gain=gain,
     )
-    data = data[keep]
-    kept_ids = filtered_idxs[sel_ctx] if filtered else sel_ctx
-    decoded_times = index.times[kept_ids] if len(kept_ids) else np.zeros(0)
+    decoded_times = index.times[frame_ids] if len(frame_ids) else np.zeros(0)
 
     grid, empty, sc = _column_reduce(data, decoded_times, edges, metric)
     if sc == 0:
@@ -1819,7 +1524,7 @@ def _chunk_frame_count(
 
 def _chunk_for(
     path: Path,
-    index: FrameIndex,
+    index: mtk.MTKIndex,
     filtered_idxs: np.ndarray,
     filtered_times: np.ndarray,
     metric: str,
@@ -1828,8 +1533,6 @@ def _chunk_for(
     *,
     mimo: tuple[int, int] | None,
     source_mac: str | None,
-    reference: Reference | None,
-    correcting: bool,
     filtered: bool,
     interpolate: bool,
     gap_limit: float,
@@ -1839,7 +1542,7 @@ def _chunk_for(
     """Cached ``_compute_chunk``."""
     key = (
         str(path), metric, level, chunk_index,
-        mimo, source_mac, interpolate, _reference_tag(reference),
+        mimo, source_mac, interpolate,
         _gain_tag(gain) if _agc_affected(metric) else None,
         _chunk_frame_count(filtered_times, level, chunk_index),
     )
@@ -1848,9 +1551,8 @@ def _chunk_for(
         return hit
     chunk = _compute_chunk(
         path, index, filtered_idxs, filtered_times, metric, level, chunk_index,
-        reference=reference, correcting=correcting, filtered=filtered,
-        interpolate=interpolate, gap_limit=gap_limit, num_sc=num_sc,
-        gain=gain,
+        filtered=filtered, interpolate=interpolate, gap_limit=gap_limit,
+        num_sc=num_sc, gain=gain,
     )
     _chunk_cache.put(key, chunk)
     return chunk
@@ -1863,13 +1565,12 @@ def _chunk_for(
 
 def _scale_source(
     path: Path,
-    index: FrameIndex,
+    index: mtk.MTKIndex,
     filtered_idxs: np.ndarray,
     metric: str,
     *,
     mimo: tuple[int, int] | None,
     source_mac: str | None,
-    reference: Reference | None,
     filtered: bool,
     interpolate: bool,
     gain: "agc.GainTable | None" = None,
@@ -1888,7 +1589,7 @@ def _scale_source(
     n = len(filtered_idxs)
     key = (
         str(path), metric, mimo, source_mac, interpolate,
-        n // STATS_REFRESH_FRAMES, _reference_tag(reference),
+        n // STATS_REFRESH_FRAMES,
         # The scale is measured on the same values the grid is drawn from, so
         # it is keyed on the same table. Without this the colour scale would
         # stay on the uncorrected sample while the grid moved.
@@ -1911,7 +1612,7 @@ def _scale_source(
     frame_ids = filtered_idxs[picks] if filtered else picks
     contiguous = bool(frame_ids[-1] - frame_ids[0] + 1 == len(frame_ids))
     values = _decode_selection(
-        path, index, frame_ids, metric, reference,
+        path, index, frame_ids, metric,
         contiguous=contiguous, filtered=filtered, interpolate=interpolate,
         gain=gain,
     )
@@ -1972,17 +1673,18 @@ def compute_tile(
     re-binning the grid every refresh.
 
     *metadata* keys: ``t0``, ``t1``, ``dt``, ``level``, ``frames_decoded``,
-    ``total_in_range``, ``exact``, ``anchored``, ``vmin``, ``vmax``,
-    ``p_low``, ``p_high``, ``t_min``, ``t_max``, ``filled_columns``.
+    ``total_in_range``, ``exact``, ``agc_corrected``, ``agc_states``,
+    ``vmin``, ``vmax``, ``p_low``, ``p_high``, ``t_min``, ``t_max``,
+    ``filled_columns``.
 
     ``interpolate`` is one flag governing two different axes. Along
     subcarrier, it controls whether structural nulls (pilots, the DC/guard
-    band) are filled or left ``NaN`` — see ``batch.decode_frames`` and
-    ``mtk.decode_frames``. It reaches every decode this function does,
-    including the orientation ``Reference``, and is part of the block, chunk
-    and reference cache keys, so toggling it never serves data decoded under
-    the other setting. Along time, it controls whether a sampling gap is
-    linearly interpolated between its two bracketing frames or left ``NaN``.
+    band) are filled or left ``NaN`` — see ``mtk.decode_frames``. It reaches
+    every decode this function does, including the AGC gain table, and is
+    part of the block, chunk, scale and gain cache keys, so toggling it never
+    serves data decoded under the other setting. Along time, it controls
+    whether a sampling gap is linearly interpolated between its two
+    bracketing frames or left ``NaN``.
 
     ``mimo`` and ``source_mac`` restrict which frames are eligible for
     decoding. Filtered-out frames leave NaN holes — they are NOT filled from
@@ -2017,7 +1719,6 @@ def compute_tile(
             "frames_decoded": 0,
             "total_in_range": 0,
             "exact": True,
-            "anchored": True,
             "agc_corrected": False,
             "agc_states": 0,
             "vmin": 0.0,
@@ -2043,25 +1744,11 @@ def compute_tile(
     hi = int(np.searchsorted(filtered_times, t1, side="right"))
     total_in_range = hi - lo
 
-    # Metrics that undo the ratio corruption need the capture's own
-    # orientation, or their answer is a property of this view rather than of
-    # the data — pan or zoom and whole panels invert. See backend.ratio.
-    needs_reference = _needs_reference(metric)
-    reference = (
-        get_reference(
-            path, index, path.stat().st_size, mimo=mimo, source_mac=source_mac,
-            interpolate=interpolate,
-        )
-        if needs_reference
-        else None
-    )
-    correcting = reference is not None
-
     # The receiver's own per-gain-state amplitude distortion. Fetched for the
     # capture rather than for this filter — it is a property of the radio, not
     # of which transmitter is being looked at. See ``get_gain_table``.
     gain = (
-        get_gain_table(path, index, path.stat().st_size, interpolate=interpolate)
+        get_gain_table(path, index, interpolate=interpolate)
         if agc_correct and _agc_affected(metric)
         else None
     )
@@ -2074,8 +1761,7 @@ def compute_tile(
     chunks = [
         _chunk_for(
             path, index, filtered_idxs, filtered_times, metric, level, k,
-            mimo=mimo, source_mac=source_mac, reference=reference,
-            correcting=correcting, filtered=bool(filtered),
+            mimo=mimo, source_mac=source_mac, filtered=bool(filtered),
             interpolate=interpolate, gap_limit=gap_limit, num_sc=num_sc,
             gain=gain,
         )
@@ -2102,7 +1788,7 @@ def compute_tile(
     # same capture.
     stat_times, stat_values = _scale_source(
         path, index, filtered_idxs, metric,
-        mimo=mimo, source_mac=source_mac, reference=reference,
+        mimo=mimo, source_mac=source_mac,
         filtered=bool(filtered), interpolate=interpolate, gain=gain,
     )
     in_range = (
@@ -2122,7 +1808,7 @@ def compute_tile(
         contiguous = bool(len(frame_ids) and frame_ids[-1] - frame_ids[0] + 1 == len(frame_ids))
         vmin, vmax, p_low, p_high = _scale_bounds(
             _decode_selection(
-                path, index, frame_ids, metric, reference,
+                path, index, frame_ids, metric,
                 contiguous=contiguous, filtered=bool(filtered),
                 interpolate=interpolate, gain=gain,
             )
@@ -2137,14 +1823,9 @@ def compute_tile(
         "frames_decoded": int(sum(c.frames_decoded for c in chunks)),
         "total_in_range": total_in_range,
         "exact": all(c.exact for c in chunks),
-        # Whether this tile's ratio was corrected. False on a metric that
-        # needs an orientation reference and could not get one — no sender
-        # selected, most often — in which case the ratio is shown exactly as
-        # decoded rather than corrected against a reference that isn't there.
-        "anchored": correcting if needs_reference else True,
         # Whether this tile's amplitude had the receiver's per-gain-state
         # distortion removed, and how many states carried a correction. False
-        # on a metric the table does not touch, on a non-MediaTek capture, and
+        # with the toggle off, on a metric the table does not touch, and
         # whenever the capture never changed gain state -- in all three the
         # values are exactly as decoded. See backend.agc.
         "agc_corrected": gain is not None,

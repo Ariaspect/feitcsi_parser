@@ -61,30 +61,30 @@ describe("followLiveView", () => {
 });
 
 describe("shouldResetView", () => {
-  const prev: CaptureId = { filename: "a.dat", numSubcarriers: 242, tMin: 0, tMax: 10 };
+  const prev: CaptureId = { filename: "a.bin", numSubcarriers: 242, tMin: 0, tMax: 10 };
 
   it("returns false for same capture with more frames appended", () => {
-    expect(shouldResetView(prev, { filename: "a.dat", numSubcarriers: 242, tMin: 0, tMax: 12 })).toBe(false);
+    expect(shouldResetView(prev, { filename: "a.bin", numSubcarriers: 242, tMin: 0, tMax: 12 })).toBe(false);
   });
 
   it("returns false for a sliding window (tMin grows, tMax grows)", () => {
-    expect(shouldResetView(prev, { filename: "a.dat", numSubcarriers: 242, tMin: 1, tMax: 11 })).toBe(false);
+    expect(shouldResetView(prev, { filename: "a.bin", numSubcarriers: 242, tMin: 1, tMax: 11 })).toBe(false);
   });
 
   it("returns false when no frames changed", () => {
-    expect(shouldResetView(prev, { filename: "a.dat", numSubcarriers: 242, tMin: 0, tMax: 10 })).toBe(false);
+    expect(shouldResetView(prev, { filename: "a.bin", numSubcarriers: 242, tMin: 0, tMax: 10 })).toBe(false);
   });
 
   it("returns true for subcarrier-count change", () => {
-    expect(shouldResetView(prev, { filename: "a.dat", numSubcarriers: 248, tMin: 0, tMax: 10 })).toBe(true);
+    expect(shouldResetView(prev, { filename: "a.bin", numSubcarriers: 248, tMin: 0, tMax: 10 })).toBe(true);
   });
 
   it("returns true when the time axis went backwards (truncation)", () => {
-    expect(shouldResetView(prev, { filename: "a.dat", numSubcarriers: 242, tMin: 0, tMax: 8 })).toBe(true);
+    expect(shouldResetView(prev, { filename: "a.bin", numSubcarriers: 242, tMin: 0, tMax: 8 })).toBe(true);
   });
 
   it("returns true when tMin went backwards (different file)", () => {
-    expect(shouldResetView(prev, { filename: "a.dat", numSubcarriers: 242, tMin: -1, tMax: 10 })).toBe(true);
+    expect(shouldResetView(prev, { filename: "a.bin", numSubcarriers: 242, tMin: -1, tMax: 10 })).toBe(true);
   });
 });
 
@@ -136,8 +136,8 @@ describe("advanceView", () => {
     const v: View = { tMin: 5, tMax: 7, scMin: -10, scMax: 10 };
     const truncated = { tMin: 0, tMax: 6 };
     expect(shouldResetView(
-      { filename: "a.dat", numSubcarriers: 242, tMin: 0, tMax: 10 },
-      { filename: "a.dat", numSubcarriers: 242, tMin: 0, tMax: 6 },
+      { filename: "a.bin", numSubcarriers: 242, tMin: 0, tMax: 10 },
+      { filename: "a.bin", numSubcarriers: 242, tMin: 0, tMax: 6 },
     )).toBe(true);
     // advanceView frozen leaves it alone; advanceView live would slide, but the
     // caller resets instead because shouldResetView returned true.
@@ -147,7 +147,7 @@ describe("advanceView", () => {
 
 describe("fullView", () => {
   it("returns the data extent as the view", () => {
-    expect(fullView({ filename: "a.dat", numSubcarriers: 242, tMin: 1, tMax: 9, scMin: -121, scMax: 120 }))
+    expect(fullView({ filename: "a.bin", numSubcarriers: 242, tMin: 1, tMax: 9, scMin: -121, scMax: 120 }))
       .toEqual({ tMin: 1, tMax: 9, scMin: -121, scMax: 120 });
   });
 });
@@ -199,14 +199,14 @@ describe("clampScWindow", () => {
 });
 
 describe("shouldResetView: capture file identity", () => {
-  const base = { filename: "a.dat", numSubcarriers: 242, tMin: 10, tMax: 20 };
+  const base = { filename: "a.bin", numSubcarriers: 242, tMin: 10, tMax: 20 };
 
   it("resets when the file changes even if its time range sits inside the old one", () => {
     // The component is not remounted when the user edits the path, so a frozen
     // view would otherwise survive the switch and sit on a range the new
     // capture has no data for -- a blank plot with no explanation.
     expect(
-      shouldResetView(base, { ...base, filename: "b.dat", tMin: 12, tMax: 18 }),
+      shouldResetView(base, { ...base, filename: "b.bin", tMin: 12, tMax: 18 }),
     ).toBe(true);
   });
 
@@ -214,7 +214,7 @@ describe("shouldResetView: capture file identity", () => {
     // Both bounds move forward, so every time-based check passes; only the
     // filename distinguishes these.
     expect(
-      shouldResetView(base, { filename: "b.dat", numSubcarriers: 242, tMin: 500, tMax: 600 }),
+      shouldResetView(base, { filename: "b.bin", numSubcarriers: 242, tMin: 500, tMax: 600 }),
     ).toBe(true);
   });
 
@@ -225,7 +225,7 @@ describe("shouldResetView: capture file identity", () => {
 });
 
 describe("shouldResetView: filter change", () => {
-  const base = { filename: "a.dat", numSubcarriers: 242, tMin: 0, tMax: 100, mimo: "all", sourceMac: "all" };
+  const base = { filename: "a.bin", numSubcarriers: 242, tMin: 0, tMax: 100, mimo: "all", sourceMac: "all" };
 
   it("resets when MIMO filter changes from all to 2x2", () => {
     expect(shouldResetView(base, { ...base, mimo: "2x2", tMin: 10, tMax: 90 })).toBe(true);
@@ -257,7 +257,7 @@ describe("shouldResetView: filter change", () => {
   it("does not reset when both filter fields are undefined", () => {
     // Backwards compatibility: CaptureId without filter fields (e.g. older
     // callers) still works — undefined !== undefined is false.
-    const noFilter = { filename: "a.dat", numSubcarriers: 242, tMin: 0, tMax: 100 };
+    const noFilter = { filename: "a.bin", numSubcarriers: 242, tMin: 0, tMax: 100 };
     expect(shouldResetView(noFilter, { ...noFilter, tMax: 110 })).toBe(false);
   });
 });

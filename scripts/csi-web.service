@@ -16,7 +16,7 @@
 # Bound to localhost only: the operator is at this laptop, and nothing else
 # should be able to start a capture.
 [Unit]
-Description=FeitCSI parser web (capture control, offline)
+Description=CSI presence web app (capture control, offline)
 After=network.target
 
 [Service]

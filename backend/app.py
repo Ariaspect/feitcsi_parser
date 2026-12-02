@@ -1,7 +1,6 @@
 """The web app's API (FastAPI): capture listing, metadata and filters, the heatmap tiles and Doppler of the Live view,
 labels, the Physics tab (the final model on one window), the Capture controls and the Realtime tab's stream and
-judgments; it also serves the built frontend. Captures are MediaTek ``.bin`` (the board) or FeitCSI ``.dat`` (Intel AX200)
-files under ``captures/``."""
+judgments; it also serves the built frontend. Captures are the board's MediaTek ``.bin`` files under ``captures/``."""
 
 from __future__ import annotations
 
@@ -22,6 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import capture_control, realtime, truth as truthmod
+from .mtk import parse_mac_filter, parse_mimo_filter
 from .tiles import (
     DOPPLER_METRICS,
     TILE_METRICS,
@@ -29,18 +29,16 @@ from .tiles import (
     compute_tile,
     get_index,
 )
-from .index import parse_mac_filter, parse_mimo_filter
 
-DEFAULT_PATH = "captures/capture.dat"
 
 CAPTURES_DIR = Path(__file__).resolve().parent.parent / "captures"
-# .dat = FeitCSI, .bin = MediaTek.
-CAPTURE_SUFFIXES = (".dat", ".bin")
+# MediaTek captures (backend.mtk).
+CAPTURE_SUFFIXES = (".bin",)
 # Depth cap on the captures/ walk. Deep enough for any sane layout, and a
 # hard stop if a directory tree turns out to be pathological.
 MAX_CAPTURE_DEPTH = 8
 
-app = FastAPI(title="FeitCSI Parser API")
+app = FastAPI(title="WiFi CSI Presence API")
 
 app.add_middleware(
     CORSMiddleware,
@@ -61,7 +59,6 @@ app.add_middleware(
         "X-Tile-Frames",
         "X-Tile-Total",
         "X-Tile-Exact",
-        "X-Tile-Anchored",
         "X-Tile-VMin",
         "X-Tile-VMax",
         "X-Tile-PLow",
@@ -88,14 +85,14 @@ app.add_middleware(
 app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)
 
 
-ROOTS_ENV_VAR = "FEITCSI_CAPTURE_ROOTS"
+ROOTS_ENV_VAR = "CSI_CAPTURE_ROOTS"
 
 
 def capture_roots() -> list[Path]:
     """Directories the API is allowed to read captures from.
 
     ``captures/`` always, plus any ``os.pathsep``-separated paths named in
-    ``$FEITCSI_CAPTURE_ROOTS``.  Empty by default, so a stock deployment
+    ``$CSI_CAPTURE_ROOTS``.  Empty by default, so a stock deployment
     reads from exactly one directory.
 
     The env var exists for deployments that keep captures on a data mount and
@@ -122,6 +119,14 @@ def _under_root(target: Path, root: Path) -> bool:
     return False
 
 
+def _index_or_400(p: Path):
+    """``tiles.get_index``, a file that is not a MediaTek capture answered with 400."""
+    try:
+        return get_index(p)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 def resolve_capture_path(path: str) -> Path:
     """Validate and resolve a capture file path.
 
@@ -130,8 +135,8 @@ def resolve_capture_path(path: str) -> Path:
 
     Accepted spellings, all of which ``/api/captures`` or the README produce:
 
-    * root-relative, including nested — ``capture.dat``, ``2026-08/x.dat``
-    * legacy repo-root-relative — ``captures/capture.dat`` (``DEFAULT_PATH``)
+    * root-relative, including nested — ``20261013_030844.bin``, ``20261013/x.bin``
+    * repo-root-relative — ``captures/20261013_030844.bin``
     * absolute, as long as it lies inside a root
 
     A ``..`` component is rejected outright rather than normalised, so no
@@ -164,7 +169,7 @@ def resolve_capture_path(path: str) -> Path:
         raise not_found
 
     candidates = [p]
-    # 'captures/capture.dat' is how DEFAULT_PATH and the README spell it.
+    # 'captures/<name>.bin' is how the README spells it.
     if p.parts and p.parts[0] == CAPTURES_DIR.name:
         candidates.append(Path(*p.parts[1:]))
 
@@ -186,7 +191,7 @@ def meta(
     """Cheap metadata endpoint — index only, never decodes payloads.
 
     Returns capture geometry and time range.  On a 211 MB capture this returns
-    in well under a second because it only builds a FrameIndex.
+    in well under a second because it only builds the index (``mtk.MTKIndex``).
 
     ``mimo`` and ``source_mac`` filter the reported counts and time range to
     frames that match. The full capture's geometry (num_subcarriers, num_rx,
@@ -194,7 +199,7 @@ def meta(
     unfiltered.
     """
     p = resolve_capture_path(path)
-    idx = get_index(p)
+    idx = _index_or_400(p)
 
     try:
         mimo_filter = parse_mimo_filter(mimo)
@@ -233,7 +238,7 @@ def filters(path: str = Query(..., description="Path to the capture file")) -> d
     Used to populate the frontend dropdowns. Cheap (header scan only).
     """
     p = resolve_capture_path(path)
-    idx = get_index(p)
+    idx = _index_or_400(p)
 
     if idx.count == 0:
         return {"mimo_modes": [], "source_macs": []}
@@ -271,7 +276,7 @@ def tile(
         "has its own frequency response, so gain steps show as single-frame "
         "vertical stripes in the amplitude view that are the radio, not the "
         "room. Affects the amplitude panel only; the CSI ratio, and the CIR "
-        "built on it, divide the gain out and are left alone. MediaTek captures only.",
+        "built on it, divide the gain out and are left alone.",
     ),
 ) -> Response:
     """Pre-aggregated grid at display resolution, as raw little-endian float32.
@@ -299,6 +304,7 @@ def tile(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     mac_filter = parse_mac_filter(source_mac)
+    _index_or_400(p)
 
     grid, meta = compute_tile(
         p, t0, t1, width, metric,
@@ -329,13 +335,10 @@ def tile(
             "X-Tile-Frames": str(meta["frames_decoded"]),
             "X-Tile-Total": str(meta["total_in_range"]),
             "X-Tile-Exact": "1" if meta["exact"] else "0",
-            # 0 when a correction metric had no absolute orientation to
-            # anchor to, so its polarity is not comparable with another view.
-            "X-Tile-Anchored": "1" if meta["anchored"] else "0",
             # 1 when the AGC correction actually applied. 0 means the values
             # are exactly as decoded -- the toggle is off, the metric is one
-            # the table does not touch, the capture is not MediaTek, or it
-            # never changed gain state.
+            # the table does not touch, or the capture never changed gain
+            # state.
             "X-Tile-Agc": "1" if meta["agc_corrected"] else "0",
             "X-Tile-AgcStates": str(meta["agc_states"]),
             "X-Tile-VMin": str(meta["vmin"]),
@@ -889,13 +892,12 @@ def list_captures() -> list[dict]:
     mtime descending (newest first). Missing dir → empty list.
 
     ``filename`` is the path relative to ``captures/``, so a nested capture
-    reads ``2026-08/capture.dat`` and stays distinguishable from a same-named
+    reads ``20261013/x.bin`` and stays distinguishable from a same-named
     file in another subdirectory. A top-level capture is still a bare name.
     ``path`` remains absolute and is what the client sends back.
 
-    ``.dat`` is FeitCSI, ``.bin`` is MediaTek. The extension only decides
-    what to *list*; which parser runs is decided by sniffing the bytes in
-    ``tiles.get_index``, so a misnamed file still reads correctly.
+    Only ``.bin`` (MediaTek) files are listed; ``tiles.get_index`` checks the
+    bytes (``mtk.can_read``) before reading one.
     """
     root = CAPTURES_DIR
     if not root.is_dir():

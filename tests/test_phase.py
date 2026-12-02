@@ -2,16 +2,9 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import numpy as np
-import pytest
 
-from backend.batch import decode_frames
-from backend.index import FrameIndex
 from backend.phase import unwrap_time
-
-CAPTURE = Path(__file__).resolve().parent.parent / "captures" / "capture.dat"
 
 
 # ----------------------------------------------------------------------- #
@@ -77,24 +70,3 @@ def test_time_unwrap_handles_empty_and_single_frame():
     assert unwrap_time(np.empty((0, 8)), np.empty(0)).shape == (0, 8)
     out = unwrap_time(np.zeros((1, 8)), np.zeros(1))
     assert out.shape == (1, 8) and np.allclose(out, 0.0)
-
-
-@pytest.mark.skipif(not CAPTURE.is_file(), reason="captures/capture.dat not present")
-def test_time_unwrap_on_corrected_ratio_stays_continuous():
-    """On real frames the unwrapped trace must have no 2*pi cliffs."""
-    from backend.ratio import correct_ratio_phase
-
-    idx = FrameIndex(CAPTURE)
-    macs = np.array(idx.source_macs)
-    mac = max(set(macs.tolist()), key=lambda m: (macs == m).sum())
-    sel = np.flatnonzero((macs == mac) & (idx.num_rx_arr >= 2))
-    if len(sel) < 100:
-        pytest.skip("not enough 2-rx frames from one transmitter")
-
-    _, _, _, rp = decode_frames(CAPTURE, idx, sel)
-    out = unwrap_time(correct_ratio_phase(rp), idx.times[sel])
-
-    steps = np.abs(np.diff(out, axis=0))
-    finite = steps[np.isfinite(steps)]
-    # Within a segment nothing may jump by a full turn.
-    assert np.percentile(finite, 99.9) < 2 * np.pi

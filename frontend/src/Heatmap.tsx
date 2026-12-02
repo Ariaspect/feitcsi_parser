@@ -292,12 +292,11 @@ export function Heatmap({
       sourceMac: props.sourceMac,
     };
 
-    // A metric switch (e.g. the swap-correction toggle) keeps the capture and
-    // the view, but the locked color scale and the on-screen tile belong to
-    // the old metric — another metric's range can differ entirely, so reusing
-    // the lock could paint the new data as one flat color. The view
-    // deliberately survives: the point of the toggle is to compare the same
-    // window both ways.
+    // A metric switch keeps the capture and the view, but the locked color
+    // scale and the on-screen tile belong to the old metric — another
+    // metric's range can differ entirely, so reusing the lock could paint the
+    // new data as one flat color. The view deliberately survives, so the same
+    // window can be compared both ways.
     if (metricRef.current !== props.metric) {
       metricRef.current = props.metric;
       ampScaleRef.current = null;
@@ -612,13 +611,8 @@ export function Heatmap({
       // exact === false means the tile was stride-sampled because the range
       // exceeded the decode budget. A sampled max-hold can miss transients;
       // silence would be a lie, so the indicator says so.
-      // anchored === false means the ratio was NOT corrected: correction
-      // needs one transmitter's own frame sequence, and on `all` consecutive
-      // frames come from different senders, so it is skipped rather than
-      // applied at ~1/20th the effect and reported as done.
       const live = followLiveRef.current;
       const sampled = tileEntry.exact === false;
-      const uncorrected = tileEntry.anchored === false;
       ctx.font = "11px sans-serif";
       ctx.textAlign = "right";
       ctx.textBaseline = "top";
@@ -626,20 +620,16 @@ export function Heatmap({
       if (sampled) {
         indicator += "  ⚠ sampled — zoom in for exact";
       }
-      if (uncorrected) {
-        indicator += "  ⚠ uncorrected — select a transmitter";
-      }
-      ctx.fillStyle =
-        uncorrected || sampled ? "#d80" : live ? "#2a7" : "#d33";
+      ctx.fillStyle = sampled ? "#d80" : live ? "#2a7" : "#d33";
       ctx.fillText(indicator, cssW - PADDING.right, 8);
       const indicatorWidth = ctx.measureText(indicator).width;
 
       // --- Title ---
       // Drawn second, into whatever the indicator left. The indicator is the
-      // one that must stay whole: it says the panel is stale, sampled or
-      // uncorrected, and a title overlapping it hides exactly the warning a
-      // narrow window most needs to show. Measured, not assumed -- the
-      // indicator grows by two clauses and the title is set per panel.
+      // one that must stay whole: it says the panel is stale or sampled, and
+      // a title overlapping it hides exactly the warning a narrow window most
+      // needs to show. Measured, not assumed -- the indicator grows by a
+      // clause and the title is set per panel.
       ctx.fillStyle = c.text;
       ctx.font = "bold 13px sans-serif";
       ctx.textAlign = "left";

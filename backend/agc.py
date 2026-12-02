@@ -413,7 +413,6 @@ def apply_gain_table(
     edges out and leaves the middle, which turns a dark stripe into a bright
     one rather than into nothing. See ``N_COMPONENTS``. Without it only the per-state offsets apply, because a frame
     whose neighbours are seconds apart has nothing local to be judged against.
-    That is the same distinction ``backend.ratio`` draws with ``native``.
 
     Frames in the dominant state, in a state the table never measured, or in
     any state at all when *table* is ``None``, come back untouched -- the same

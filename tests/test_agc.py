@@ -240,7 +240,7 @@ def _mtk_capture_with_gain_steps(tmp_path: Path, n: int = 900) -> Path:
 def test_tiles_builds_a_gain_table(tmp_path: Path):
     p = _mtk_capture_with_gain_steps(tmp_path)
     idx = tiles.get_index(p)
-    table = tiles.get_gain_table(p, idx, p.stat().st_size)
+    table = tiles.get_gain_table(p, idx)
     assert table is not None
     assert table.dominant == -45
     assert table.n_states == 1
@@ -279,7 +279,7 @@ def test_agc_affected_follows_the_derivation_graph():
     assert not tiles._agc_affected("csi_cir")
     assert not tiles._agc_affected("csi_ratio_amplitude")
     assert not tiles._agc_affected("phase")
-    assert not tiles._agc_affected("csi_ratio_phase_corrected")
+    assert not tiles._agc_affected("csi_ratio_phase_time_unwrapped")
 
 
 def test_toggling_agc_does_not_serve_a_stale_tile(tmp_path: Path):

@@ -15,8 +15,8 @@ Selection is read from the imports, so it needs no upkeep:
   that imports the app.
 * a changed test file runs itself, and the test files that import helpers from it -- directly, or
   through a ``tests/conftest.py`` fixture that builds on it (those that request the fixture). A
-  changed helper module in ``tests/`` that is not a test file (``tests/csikit_reference.py``) runs
-  the test files that import it, the same way.
+  changed helper module in ``tests/`` that is not a test file runs the test files that import it,
+  the same way.
 * a changed ``data/`` or ``scripts/`` file runs the tests whose module or test source names it.
 * ``tests/conftest.py``, ``tests/parts.py``, ``pyproject.toml`` or ``uv.lock``: everything.
 * frontend: ``tsc -b`` and ``vitest related`` on the changed sources (everything when the
