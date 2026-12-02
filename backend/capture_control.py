@@ -33,8 +33,8 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from dataclasses import asdict, dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -56,9 +56,9 @@ BOARD_LOCK = "/var/csi/capture.lock"
 BOARD_IW = "/var/iwtools/iw-priv"
 
 LIMITS = {"duration_s": (10, 3300), "delay_s": (0, 3600), "count": (1, 200), "gap_s": (0, 3600)}
-# Stimulus ping interval on the board, FIXED (user, 2026-10-12: "약 43 Hz로 고정"). The script's own default is 0.05 s
-# (~19 Hz of CSI); every capture in the dataset of record was taken at 0.02 s (~42-44 Hz), set through the environment
-# by whoever ran it, and the AF8 + C3 pipeline's dimensions assume that rate. Not exposed on the tab on purpose.
+# Stimulus ping interval on the board, FIXED (user, 2026-10-12: "약 43 Hz로 고정"). The board-side stream script's own
+# default is 0.05 s (~19 Hz of CSI); capture_mtk_hourly.sh passes 0.02 s (~42-44 Hz), the rate of every capture in the
+# dataset, and the final model was trained at that rate (it judges no window under 30 Hz). Not exposed on purpose.
 PING_INTERVAL = 0.02
 TEXT_MAX = 200
 LOG_TAIL = 80

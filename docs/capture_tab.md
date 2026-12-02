@@ -16,16 +16,17 @@ the laptop (see "Using the controls from lg's web").
 | **Start** | after *Delay* seconds, *Count* runs of `scripts/capture_mtk_hourly.sh --duration <Len>` back to back, *Gap between captures* (details panel) seconds apart; the batch stops at the first failure. Count 1 is one capture |
 | **Stop** | ends the current capture and the rest of the batch (see below) |
 | Delay s | the countdown while the operator leaves the room; the chip counts it down |
-| (stimulus) | not a control: fixed at one ping every **0.02 s (≈43 Hz of CSI)**, the dataset's rate; the script's own default would be 0.05 s (≈19 Hz) |
+| (stimulus) | not a control: fixed at one ping every **0.02 s (≈43 Hz of CSI)**, the dataset's rate (`capture_control.PING_INTERVAL`, also the script's own default) |
 | GT: person / empty | the operator's own ground truth, for sessions without a webcam; written to the sidecar as `presence` with `presence_source: operator_manual`; both off = not stated |
 | Room / Scenario / Note (details panel) | written to `<stamp>_meta.json` beside the capture, uploaded with it; blank fields are not written |
 | upload to lg (details panel) | off keeps everything local (`UPLOAD=0 LIVE=0`); on, an unreachable lg only produces `WARN` lines and the files wait locally |
 | label frames on lg (details panel) | on runs the YOLO labelling on lg after each capture (`CV=1`); it adds up to a minute between captures |
+| Sync now (details panel) | uploads and labels the captures that never reached lg (`scripts/sync_captures.sh`); it also runs by itself after each job and when lg becomes reachable again, and the panel shows how many files are not on lg |
 
 The capture itself is unchanged: `capture_mtk_hourly.sh` does what it does for
-cron and for the shell. The web only runs it, with three differences:
+cron and for the shell. The web only runs it, with these differences:
 
-* `PING_INTERVAL=0.02`, fixed (also the script's own default since 2026-10-16, so shell runs match);
+* `PING_INTERVAL=0.02`, fixed (the script's own default too, so shell runs match);
 * `RETAIN_DAYS=0`: no pruning of local captures. The script's default removes
   local files older than seven days, which is safe only when every capture has
   been uploaded, and offline sessions are exactly when it has not.
@@ -36,9 +37,14 @@ cron and for the shell. The web only runs it, with three differences:
   `.bin`, its frames and lg's `live/` copy are removed. A capture that already
   finished is kept.
 
+The Realtime tab's stream holds the board between captures. It gives the board
+up as soon as a capture takes `/tmp/mtk-capture.lock`, reads the capture's
+growing `.bin` instead, and resumes 5 s after the last capture (README,
+`GET /api/realtime/status`).
+
 ## Where the files go
 
-Exactly where they went before: `/home/cyphy/feitcsi_parser/captures/<stamp>.bin`,
+Where the script puts them: `/home/cyphy/feitcsi_parser/captures/<stamp>.bin`,
 `<stamp>_frames.tar`, `<stamp>_cv.json` (when labelled), `<stamp>_meta.json`
 (when a scenario was given), then `lg:/home/lg_csi/lg_csi_captures/<day>/`
 when lg is reachable. The server reports the directory it uses in the status.
@@ -87,7 +93,7 @@ red not, grey unknown) and as words in the details panel:
 
 ```
 # once
-git worktree add /home/cyphy/feitcsi_parser-serve main      # or any checkout of main
+git worktree add /home/cyphy/feitcsi_parser-serve <branch>  # the branch to serve, e.g. deliverable/csi-presence-final
 cd /home/cyphy/feitcsi_parser-serve && ln -s /home/cyphy/feitcsi_parser/captures captures
 ln -s /home/cyphy/feitcsi_parser/frontend/node_modules frontend/node_modules
 npm --prefix frontend run build
@@ -98,11 +104,11 @@ systemctl --user enable --now csi-web && loginctl enable-linger $USER
 xdg-open http://localhost:8002
 ```
 
-Without systemd: `HOST=127.0.0.1 PORT=8002 pnpm serve` (or the uvicorn line in
+Without systemd: `HOST=127.0.0.1 PORT=8002 npm run serve` (or the uvicorn line in
 the unit file) from the checkout. The server binds to localhost only; nothing
 else should be able to start a capture.
 
-After pulling a newer main: `npm --prefix frontend run build && systemctl --user restart csi-web`.
+After pulling: `npm --prefix frontend run build && systemctl --user restart csi-web`.
 A restart while a capture is running kills that capture's controller, not the
 capture script, so wait for the job to finish first.
 
@@ -111,8 +117,9 @@ capture script, so wait for the job to finish first.
 lg cannot reach the laptop, so the laptop keeps a reverse tunnel open
 (`scripts/csi-web-tunnel.service`: lg's `127.0.0.1:18002` → the laptop's
 `:8002`). A server on lg started with `CAPTURE_PROXY_URL=http://127.0.0.1:18002`
-forwards `/api/capture/*` to the laptop, and its toolbar controls the same
-captures; the status says which host runs them. When the tunnel is down the
+forwards `/api/capture/*` and `/api/realtime/*` to the laptop, so its toolbar
+controls the same captures and its Realtime tab shows the laptop's stream; the
+status says which host runs them. When the tunnel is down the
 chip reads "controller unreachable" (503 "capture laptop not reachable"). Offline, use the laptop's own
 `http://localhost:8002`.
 
@@ -122,12 +129,16 @@ chip reads "controller unreachable" (503 "capture laptop not reachable"). Offlin
 GET  /api/capture/status
 POST /api/capture/start   {"duration_s": 60, "delay_s": 10, "count": 10, "gap_s": 0,
                            "room": "env2", "scenario": "static sitting", "note": "...",
-                           "upload": true, "label": true}
+                           "upload": true, "label": true, "presence": "occupied"}
 POST /api/capture/stop
+POST /api/capture/sync
 ```
 
 `start` answers 400 for a value out of range (duration 10–3300 s, delay and gap
 0–3600 s, count 1–200) and 409 when a job is already running or the capture
-lock is held elsewhere. Environment knobs for the server: `CAPTURE_SCRIPT`,
-`CAPTURE_DIR`, `CAPTURE_BOARD` (empty skips the board cleanup), `CAPTURE_REMOTE`
-(empty disables lg), `CAPTURE_REMOTE_DIR`, `CAPTURE_LOCK`.
+lock is held elsewhere; `presence` is `"occupied"`, `"empty"` or absent. `sync`
+answers 409 when a sync is already running or no collection host is
+configured. Environment knobs for the server: `CAPTURE_SCRIPT`,
+`CAPTURE_SYNC_SCRIPT`, `CAPTURE_DIR`, `CAPTURE_BOARD` (empty skips the board
+cleanup), `CAPTURE_REMOTE` (empty disables lg), `CAPTURE_REMOTE_DIR`,
+`CAPTURE_LOCK`, `CAPTURE_PROXY_URL` (proxy mode, above).

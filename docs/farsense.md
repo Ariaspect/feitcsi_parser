@@ -5,16 +5,27 @@ WiFi-based Respiration Sensing with CSI Ratio of Two Antennas*, IMWUT 3(3):121,
 September 2019. [arXiv 1907.03994](https://arxiv.org/abs/1907.03994),
 [ACM DL](https://dl.acm.org/doi/10.1145/3351279).
 
-`backend/farsense.py` is a step-for-step copy of the paper's pipeline; the
-**FarSense** tab replays it over a capture. This note records what the paper
-does, where we already do the same, where we differ, and what the copy does on
-the September data.
+`backend/farsense.py` is a step-for-step copy of the paper's pipeline. In the
+final model it supplies two of the 13 channels (`backend/tfm_phys.py`):
 
-> **Tab defaults since 2026-09-22** differ from the paper: window 10 s
-> (paper 12), band 10–30 rpm (paper 10–37), keep ≥ 0.65 × best (paper 0.7),
-> 200 θ steps (paper 100), Savitzky-Golay 1.0 s (was 0.5), high-pass 0,
-> min peak 0.2 (the paper has no peak gate). The paper's values remain in
-> the text below; every default is a knob on the tab and a query parameter.
+* `pk_w` — the normalised first-peak height of the BNR-weighted
+  autocorrelation, after `w` × the swing-phase average is subtracted (so a
+  rotating fan's swing does not read as a breath; with no fan `w = 0`);
+* `rpm` — the breathing rate from the same peak.
+
+Both are computed every 2 s on 10-s windows and held for 2 s
+(`backend/tfm_phys_fast.py` `farsense_pk`, which rearranges the arithmetic of
+`backend/tfm_series.py` `_fs_windows` for the board). This note records what
+the paper does, where the copy differs, and what the copy did on the
+September data when it was tried alone as a breathing detector (§3, §5); the
+model's channels are those numbers fed to the Transformer, not a threshold.
+
+> **Settings the model uses** differ from the paper: window 10 s (paper 12),
+> band 10–30 rpm (paper 10–37), keep ≥ 0.65 × best (paper 0.7), 200 θ steps
+> (paper 100), Savitzky-Golay 1.0 s cubic (paper unstated), no high-pass, no
+> motion gate and no peak gate (the network weighs the values). They are
+> `farsense.py`'s module constants (set 2026-09-22); §3 and §5 below were
+> measured at the paper's values and the variants named there.
 
 ## 1. What FarSense does
 
@@ -72,33 +83,25 @@ ceiling-mounted over a bed under a quilt < 0.3 bpm in every posture.
 `citysu/csiread`'s `examples/csiratioA.py`, which plots `|csi[..., 0, 0] /
 csi[..., 1, 0]|` live and nothing more. The copy here is from the paper.
 
-## 2. Where we stand against it
+## 2. Where the copy differs from the paper
 
 | | FarSense | This repo |
 |---|---|---|
 | Base signal | ratio of two **Rx** antennas, same NIC | ratio of the AP's two **Tx** chains at one Rx chain (`backend/mtk.py`): the same per-packet phase divides out; the Rx-pair on the MT7921 is 5.7× noisier per frame and is not used |
-| Phase usable | yes, that is the point | yes, same reason (`csi_ratio_phase`, Doppler on the complex ratio) |
+| Phase usable | yes, that is the point | yes, same reason |
 | Subcarriers | 30 of a 20 MHz channel | 245 of an 80 MHz channel |
-| Packet rate | 100 Hz | 19.6 Hz stimulus (42 Hz on the newest captures) |
+| Packet rate | 100 Hz | ≈42 Hz (0.02 s stimulus; 19.6 Hz on the September captures of §3) |
 | Range | up to 8–9 m | 1.2–3 m in every labelled capture |
-| Motion gate | speed spectrum of Li et al. 2018 | fractional change of the ratio, median over the window (`presence.fractional_motion`) — the same gate on both tabs |
-| Smoothing | Savitzky-Golay | bandpass 0.1–0.6 Hz (`presence.bandpass`) on the presence tab; S-G on the FarSense tab |
-| Axis choice | sweep θ, keep max **BNR** | `breathing.project_to_1d`: closed-form principal axis = max **variance**, exactly the rule Sec. 5.2.2 argues against; `presence_windows` takes the real part of the complex autocorrelation instead of choosing at all |
-| Subcarrier weight | BNR, keep those > 0.7 × best | in-band power fraction (`breathing.band_weights`) or in-band-over-shoulder ratio (`presence.in_band_weight`), keep all |
-| Rate | first peak of the BNR-weighted autocorrelation sum, 12 s window | `breathing.estimate_rate`: FFT peak with parabolic refinement **and** autocorrelation, 45 s window, must agree; `presence_windows`: largest autocorrelation peak, 30 s window |
-| Confidence | none — a rate is shown whenever stationary | `breathing`: PAPR × agreement × group spread; `presence`: periodicity × tonality × motion gate, and the breathing score does not vote on occupancy |
+| Motion gate | speed spectrum of Li et al. 2018 | fractional change of the ratio, median over the window (`presence.fractional_motion`); off in the model |
+| Smoothing | Savitzky-Golay, window unstated | Savitzky-Golay 1.0 s cubic, numpy (`farsense.savgol`, matches scipy to 4e-14) |
+| Axis choice | sweep θ, keep max **BNR** | the same, 200 angles |
+| Subcarrier weight | BNR, keep those > 0.7 × best | BNR, keep those ≥ 0.65 × best |
+| Rate | first peak of the BNR-weighted autocorrelation sum, 12 s window | the same, 10 s window |
 | Ground truth | respiration belt | camera (presence only); no rate reference exists in the corpus |
-
-Two of our choices are things the paper explicitly measured to be worse at
-range: **max-variance projection** and, in `presence_windows`, no projection
-at all. Two are things the paper does not have and which we found necessary
-here: a **confidence** the rate is gated by (the paper's number is always
-shown), and the **channel-offset** presence verdict, because a still occupant
-does not modulate the channel so much as displace it.
 
 ## 3. What the copy does on our data
 
-Defaults are the paper's (12 s window, 10–37 bpm, 100 angles, 8192-point
+Measured at the paper's settings (12 s window, 10–37 bpm, 100 angles, 8192-point
 FFT, keep > 0.7 × best, S-G 0.5 s cubic, gate at |Δr|/|r| > 0.25). MIMO
 2×1, all labelled September captures with a camera sidecar (43 captures,
 ~11 700 stationary windows).
@@ -130,29 +133,20 @@ clear breath (peak 0.13–0.46, rate 15–22 rpm, 40–64 % of windows within
 the band), and no empty capture stays quiet. The captures that work are
 not distinguished by distance or activity label.
 
-## 4. What is worth taking
+## 4. What the model took from it
 
-1. **BNR as the axis criterion**, in place of `project_to_1d`'s max
-   variance. The paper's argument is right and our own finding agrees with
-   it: the periodicity weight was already what made `band_weights` work. The
-   BNR sweep is the same idea applied to the axis choice. Cost is nothing;
-   `extract_patterns` runs the whole 245 × 100 sweep in ~10 ms per window.
-2. **The I/Q arc as a diagnostic.** The detail panel's complex-plane plot
-   is the first view in the tool that shows *whether a chest is there at
-   all* in the paper's terms — an arc versus a blob. Worth keeping whatever
-   happens to the rate.
-3. **Keep-fraction selection.** Dropping subcarriers below 0.7 × the best
-   BNR is a cleaner version of weighting by evidence; on the corpus the count
-   kept separates occupied from empty about as well as BNR itself.
-4. **Not the 12 s window, not the unconfidenced rate.** At 20 Hz a 12 s
-   window is 240 samples; the paper's is 1200. Our 30–45 s windows exist
-   because the shorter one cannot hold two periods at 10 rpm with anything to
-   spare, and the corpus numbers above are the result. And a rate shown
-   without a confidence is, on this data, a number for the empty room too.
+The rate alone is not a respiration monitor on this link (§3, §5), and the
+model does not use it as one. What carried over:
 
-The next experiment is the one the paper could not need: the same sweep
-after a high-pass (`highpass_hz`, off by default) and at 30 s (`window_seconds`).
-Both are exposed on the tab and the API; §5 has the numbers when they exist.
+1. **The ratio.** Every channel of the final model is computed from a ratio
+   of the two chains' CSI, for the paper's reason: the per-packet phase and
+   the common gain divide out.
+2. **Projection with maximal periodicity.** The BNR sweep chooses the axis by
+   periodicity rather than variance; `pk_w` and `rpm` are its outputs.
+3. **Evidence, not a verdict.** BNR and the peak are weak presence scores on
+   their own (AUC 0.54–0.78 below) but carry information the motion channels
+   do not (a still occupant), so they go into the network beside the motion,
+   breathing-line and machine channels instead of being thresholded.
 
 ## 5. Variants
 
@@ -174,12 +168,10 @@ every setting, and the longer window with the high-pass makes the rate more
 self-consistent in the *empty* room too (0.19 → 0.35), which is the
 signature of a filter shaping noise into a period rather than of a breath
 being found. What the knobs do improve is **BNR as a presence score**, from
-0.69 to 0.78 — still short of the amplitude-offset detector's in-capture
-result, and measured here without any calibration, which is the one thing
-in its favour.
+0.69 to 0.78 — still short of the motion detectors of the time, and
+measured here without any calibration, which is the one thing in its
+favour.
 
-So, concretely: the paper's projection-with-maximal-periodicity is worth
-carrying into `backend.breathing` as the axis rule, and BNR / kept-count
-are worth reporting as calibration-free presence evidence; the paper's
-rate estimator, at this packet rate and window, is not a respiration
-monitor on this link.
+So the paper's rate estimator, at this packet rate and window, is not a
+respiration monitor on this link; its projection and its peak are kept as
+evidence for the network (§4).

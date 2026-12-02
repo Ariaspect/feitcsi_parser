@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import json
 import math
-import os
 
 import numpy as np
 import pytest
@@ -79,17 +78,3 @@ def test_fast_index_is_mtkindex() -> None:
             assert x.dtype == b[k].dtype and x.tobytes() == b[k].tobytes(), k
         elif k != "path":
             assert x == b[k], k
-
-
-@needs_cap
-def test_one_core_judge_par_is_judge_fast() -> None:
-    keep = os.sched_getaffinity(0)
-    try:
-        m = SE.Model("env1")
-        sc = np.asarray(SE.META["room_scale"]["env1"], np.float32)
-        arr = N.prep_fast(str(CAP), 0.0, 61.0, SE.NEED)
-        l0 = N.judge_fast(arr, sc, SE.CFG, m.nets, SE.STARTS, SE.OFFS)
-        l1 = N.judge_par(str(CAP), 0.0, 61.0, sc, SE.CFG, m.nets, SE.STARTS, SE.OFFS, cores=(min(keep),))
-        assert l1 == l0
-    finally:
-        os.sched_setaffinity(0, keep)

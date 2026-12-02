@@ -1,5 +1,3 @@
-import { useRef } from "react";
-
 import { clockTicks, formatClock, formatTime, linePath, linearScale, ticks } from "./series";
 
 /** A line on the chart. `null` values break the line rather than drawing
@@ -19,7 +17,7 @@ export interface ChartGuide {
 }
 
 /** Dots drawn on top of the lines, one per time, each with its own colour --
- *  a rate coloured by how much evidence stood behind it. */
+ *  the values of a channel sampled too sparsely for a line (Physics). */
 export interface ChartDots {
   values: (number | null)[];
   colors: string[];
@@ -27,7 +25,7 @@ export interface ChartDots {
   label: string;
 }
 
-/** A shaded span behind the lines -- where a detector said present. */
+/** A shaded span behind the lines -- an install minute on the Realtime tab. */
 export interface ChartBand {
   t0: number;
   t1: number;
@@ -44,14 +42,9 @@ export interface ChartProps {
   dots?: ChartDots;
   height?: number;
   yLabel: string;
-  /** Label the x axis in seconds within a window (`"offset"`) rather than
-   *  as capture time; used for the per-window detail panels. `"clock"`:
-   *  the times are epoch seconds, labelled as local clock time (Realtime). */
-  xMode?: "time" | "offset" | "clock";
-  /** A vertical line at this time -- the window a detail panel is showing. */
-  marker?: number | null;
-  /** Called with the time under a click, so a chart can pick a window. */
-  onPick?: (t: number) => void;
+  /** `"time"`: capture seconds. `"clock"`: the times are epoch seconds,
+   *  labelled as local clock time (Realtime). */
+  xMode?: "time" | "clock";
   dark: boolean;
   width: number;
 }
@@ -60,9 +53,8 @@ export interface ChartProps {
 // two sit on the same line and overprint each other.
 export const CHART_MARGIN = { top: 20, right: 12, bottom: 18, left: 44 };
 
-/** The presence panels' line chart, as a component of its own so a second
- *  tab can draw on it. Same geometry as `Presence.tsx`'s, plus dots, a marker
- *  and a click that reports the time under the pointer. */
+/** The line chart of the Physics and Realtime tabs: lines that break at
+ *  missing values, optional dots, dashed guides and shaded bands. */
 export function Chart({
   times,
   domain,
@@ -75,12 +67,9 @@ export function Chart({
   height = 120,
   yLabel,
   xMode = "time",
-  marker,
-  onPick,
   dark,
   width,
 }: ChartProps) {
-  const svgRef = useRef<SVGSVGElement | null>(null);
   const inner = {
     w: Math.max(1, width - CHART_MARGIN.left - CHART_MARGIN.right),
     h: Math.max(1, height - CHART_MARGIN.top - CHART_MARGIN.bottom),
@@ -91,24 +80,8 @@ export function Chart({
   const text = dark ? "#8b95a3" : "#6b7480";
   const span = domain[1] - domain[0];
 
-  const pick = (e: React.MouseEvent<SVGSVGElement>) => {
-    if (!onPick || !svgRef.current) return;
-    const rect = svgRef.current.getBoundingClientRect();
-    const px = e.clientX - rect.left - CHART_MARGIN.left;
-    if (px < 0 || px > inner.w) return;
-    onPick(domain[0] + (px / inner.w) * span);
-  };
-
   return (
-    <svg
-      ref={svgRef}
-      width={width}
-      height={height}
-      role="img"
-      aria-label={yLabel}
-      onClick={pick}
-      style={onPick ? { cursor: "crosshair" } : undefined}
-    >
+    <svg width={width} height={height} role="img" aria-label={yLabel}>
       <g transform={`translate(${CHART_MARGIN.left},${CHART_MARGIN.top})`}>
         {ticks(yDomain[0], yDomain[1], 4).map((v) => (
           <g key={v}>
@@ -120,7 +93,7 @@ export function Chart({
         ))}
         {(xMode === "clock" ? clockTicks(domain[0], domain[1], 6) : ticks(domain[0], domain[1], 6)).map((v) => (
           <text key={v} x={x(v)} y={inner.h + 12} textAnchor="middle" fontSize={9} fill={text}>
-            {xMode === "clock" ? formatClock(v, span) : xMode === "time" ? formatTime(v, span) : `${v}s`}
+            {xMode === "clock" ? formatClock(v, span) : formatTime(v, span)}
           </text>
         ))}
         {bands.map((b, i) => {
@@ -173,18 +146,6 @@ export function Chart({
               />
             ),
           )}
-        {marker != null && Number.isFinite(marker) && marker >= domain[0] && marker <= domain[1] && (
-          <line
-            x1={x(marker)}
-            x2={x(marker)}
-            y1={0}
-            y2={inner.h}
-            stroke={dark ? "#e8eaed" : "#1b1f25"}
-            strokeWidth={1}
-            strokeDasharray="2 2"
-            pointerEvents="none"
-          />
-        )}
         <text x={-CHART_MARGIN.left + 2} y={-8} fontSize={9} fill={text}>
           {yLabel}
         </text>

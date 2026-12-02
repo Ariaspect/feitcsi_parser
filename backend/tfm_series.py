@@ -1,43 +1,32 @@
-"""Per-second input series of the Transformer tab's model: 17 channels x 61 s on one 60 s window.
-
-The fifteen channels of the ML experiments' sequence models (ml_lab ``cy_ts_extract2.py``) with the two
-value-changing lightweight options the board needs (C1: the ``bs_*`` PCA on every 8th subcarrier; C3: every
-FarSense sweep every 2 s, each window held for 2 s, ``bs_*`` every 4 s), plus the two phase-locked-fraction
-channels (user 2026-11-10):
-
-* ``s025 s2 s5``  median step at 0.25 / 2 / 5 s, one value per second
-* ``pk rpm``      FarSense breathing peak / rate on 10 s windows
-* ``pk_diff``     FarSense peak on d = g(t) - g(t - T), T the fan's swing period (``af8.swing_period``)
-* ``pk_res``      FarSense peak on the fan-subspace residual (the two strongest high-passed directions removed)
-* ``drift``       1 - |<v, v_next>| of the leading eigenvector of consecutive 2 s blocks
-* ``ret``         step at T over step at T / 2 (a rotating fan returns: small)
-* ``g15``         2 s step of the direct-path-gated signal
-* ``bs_*``        breathing prominence of the subcarrier-pattern components on 20 s windows (``breath_components``)
-* ``plf_res plf_g``  phase-locked fraction: how much of the 0.25 s motion energy repeats at the same phase of
-  the swing (n +- T, n +- 2T), energy-weighted, on the residual and on the full grid -- a fan's bursts come back
-  at the same head angle, a person's motion does not
-
-Values are identical to the training arrays (ml_lab ``cy_cvar_C1_bs31+C2b_bank31+C3_hop2.pkl`` and
-``cy_plf.pkl``; checked on lg). NaN where a channel has no value in a second. numpy only.
+"""Per-second series pieces of the final model's channels (``backend.tfm_phys``), with the lightweight options the board
+needs: ``per_sec`` (a sample series to one value per second of the ``N``-second window), ``_step_n`` (the median step of
+one grid against another's magnitude), ``_fs_windows`` (the FarSense breathing peak / rate on 10 s windows every
+``FS_HOP`` s, each window held for ``FS_HOP`` s), ``_plf`` (the phase-locked fraction: how much of the 0.25 s motion
+energy repeats at the same phase of the swing, n +- T and n +- 2T, energy-weighted -- a fan's bursts come back at the
+same head angle, a person's motion does not); ``BS_HOP`` / ``BS_STRIDE``: the breathing lines every 4 s on every 8th
+subcarrier. NaN where a channel has no value in a second. The training scripts set ``N``, ``FS_HOP`` and ``BS_HOP`` for
+the 30-s model's windows. ``CH`` names the 17 channels of the earlier input these pieces were written for (the 30-s
+training's experiments/final_deck_20261128/lg/scripts/cy_short_extract.py reads it). numpy only.
 """
 
 from __future__ import annotations
 
-from pathlib import Path
 
 import numpy as np
 
-from backend import af8, af8_env1 as E, breath_components as BC, farsense, mtk
+from backend import af8, farsense
 
 N = 61
 CH: tuple[str, ...] = ("s025", "s2", "s5", "pk", "rpm", "pk_diff", "pk_res", "drift", "ret", "g15",
                        "bs_all", "bs_r1", "bs_r2", "bs_tap", "bs_f", "plf_res", "plf_g")
-FS_HOP = 2.0          # C3: FarSense window every 2 s, held 2 s
-BS_HOP = 4.0          # C3: bs window every 4 s
-BS_STRIDE = 8         # C1: bs PCA on every 8th subcarrier
+FS_HOP = 2.0          # FarSense window every 2 s, held 2 s
+BS_HOP = 4.0          # breathing-line window every 4 s
+BS_STRIDE = 8         # breathing-line PCA on every 8th subcarrier
 
 
 def per_sec(v: np.ndarray, t0: float, fs: float) -> np.ndarray:
+    """The mean of the finite samples in each second of the window (``N`` values, NaN where none); sample i of ``v``
+    is at (i + t0) / fs s."""
     sec = ((np.arange(len(v)) + t0) / fs).astype(int)
     ok = np.isfinite(v) & (sec < N) & (sec >= 0)
     s = np.bincount(sec[ok], v[ok], N)
@@ -48,6 +37,7 @@ def per_sec(v: np.ndarray, t0: float, fs: float) -> np.ndarray:
 
 
 def _step_n(num: np.ndarray, den: np.ndarray, L: int) -> np.ndarray:
+    """``af8._step`` of ``num`` with the magnitudes of ``den`` in the denominator."""
     return np.nanmedian(np.abs(num[L:] - num[:-L]) / (np.abs(den[L:]) + np.abs(den[:-L])), axis=1)
 
 
@@ -69,29 +59,6 @@ def _fs_windows(g: np.ndarray, fab: np.ndarray, fs: float, t_off: float) -> tupl
     return a, b
 
 
-def _bs_series(gf: np.ndarray, fs: float) -> dict[str, np.ndarray]:
-    gf = gf[:, np.isfinite(gf).all(axis=0)]
-    W = int(round(BC.WINDOW_SECONDS * fs)); st = int(round(BS_HOP * fs)); n = len(gf)
-    out = {k: np.full(N, np.nan) for k in ("bs_all", "bs_r1", "bs_r2", "bs_tap", "bs_f")}
-    if n < W or gf.shape[1] < BC.N_COMPONENTS:
-        return out
-    cir = np.fft.ifft(gf / (np.abs(gf).mean(axis=0) + 1e-12), axis=1)[:, :BC.N_TAPS]
-    g8 = gf[:, ::BS_STRIDE]
-    for s0 in range(0, n - W + 1, st):
-        x = g8[s0:s0 + W]
-        Xc = np.c_[x.real - x.real.mean(axis=0), x.imag - x.imag.mean(axis=0)]
-        _, V = np.linalg.eigh(Xc.T @ Xc)
-        comps = Xc @ V[:, ::-1][:, :BC.N_COMPONENTS]
-        pr = [BC.prominence(comps[:, j], fs) for j in range(BC.N_COMPONENTS)]
-        v = np.array([p[0] for p in pr]); c = int(round((s0 + W / 2) / fs))
-        if c >= N:
-            continue
-        out["bs_all"][c], out["bs_r1"][c], out["bs_r2"][c] = v.max(), v[1:].max(), v[2:].max()
-        out["bs_f"][c] = pr[int(np.argmax(v))][1]
-        out["bs_tap"][c] = max(BC.prominence(BC._leading(cir[s0:s0 + W, t]), fs)[0] for t in range(cir.shape[1]))
-    return out
-
-
 def _plf(x: np.ndarray, T: int, fs: float) -> np.ndarray:
     L = max(1, int(round(0.25 * fs)))
     e = af8._step(x, L)
@@ -110,42 +77,3 @@ def _plf(x: np.ndarray, T: int, fs: float) -> np.ndarray:
     out = np.full(N, np.nan)
     out[pd_ > 0] = ps[pd_ > 0] / pd_[pd_ > 0]
     return out
-
-
-def series(path: str | Path, t0: float, t1: float, index: mtk.MTKIndex | None = None) -> dict[str, np.ndarray | float]:
-    """The 17 x 61 series of [t0, t1) s from the capture's first frame, with the swing period T (s)."""
-    path = Path(path)
-    idx = index if index is not None else mtk.MTKIndex(path)
-    H, tt, live, nb = E.load_chains(path, idx, t0, t1)
-    r = H[:, 1] / H[:, 0]
-    g, fab, fs = af8.resample(r[:, ::af8.STRIDE], tt)
-    S: dict[str, np.ndarray] = {}
-    for nm, lag in (("s025", 0.25), ("s2", 2.0), ("s5", 5.0)):
-        L = max(1, int(round(lag * fs))); S[nm] = per_sec(af8._step(g, L), L, fs)
-    S["pk"], S["rpm"] = _fs_windows(g, fab, fs, 0)
-    T = af8.swing_period(g, fs)
-    S["pk_diff"], _ = _fs_windows(g[T:] - g[:-T], fab[T:] | fab[:-T], fs, T / fs)
-    gz = np.nan_to_num(g); mu = gz.mean(0); z = gz - mu; k = max(1, int(round(E.HIGHPASS * fs)))
-    hp = z - np.apply_along_axis(lambda c: np.convolve(c, np.ones(k) / k, "same"), 0, z)
-    V = np.linalg.eigh(hp.conj().T @ hp / len(hp))[1][:, -E.FAN_DIRECTIONS:]
-    res = z - (z @ V) @ V.conj().T + mu
-    S["pk_res"], _ = _fs_windows(res, fab, fs, 0)
-    nbk = int(round(E.DRIFT_BLOCK * fs)); Am = np.c_[np.ones(nbk), np.arange(nbk)]; vecs = []
-    for s in range(0, len(gz) - nbk, nbk):
-        zz = gz[s:s + nbk]; zz = zz - Am @ np.linalg.lstsq(Am, zz, rcond=None)[0]
-        vecs.append(np.linalg.eigh(zz.conj().T @ zz / nbk)[1][:, -1])
-    dr = np.full(N, np.nan)
-    for i, (x, y) in enumerate(zip(vecs[:-1], vecs[1:])):
-        c = int(round((i + 1) * nbk / fs))
-        if c < N:
-            dr[c] = 1 - abs(np.vdot(x, y))
-    S["drift"] = dr
-    sT = per_sec(af8._step(g, T), T, fs); sH = per_sec(af8._step(g, max(1, T // 2)), max(1, T // 2), fs)
-    S["ret"] = sT / sH
-    rg = E.direct_path_gated(H, live, nb) / H[:, 0]; gg, _, _ = af8.resample(rg[:, ::af8.STRIDE], tt)
-    L = int(round(af8.P90_LAG * fs)); S["g15"] = per_sec(_step_n(gg, gg, L), L, fs)
-    gf, _, fsf = af8.resample(r, tt)
-    S.update(_bs_series(gf, fsf))
-    S["plf_res"] = _plf(res, T, fs)
-    S["plf_g"] = _plf(g, T, fs)
-    return {"X": np.array([S[c] for c in CH], dtype=float), "T": T / fs}

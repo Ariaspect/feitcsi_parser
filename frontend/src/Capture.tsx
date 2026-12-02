@@ -179,7 +179,6 @@ function boardText(pf: CapturePreflight): string {
   return pf.link === "wifi" ? `board silent over WiFi${via}` : `board silent (serial wake on start)${via}`;
 }
 
-/** The always-visible row in the toolbar: three numbers, three buttons, one status chip. */
 /** While Live is on, keeps the view on the capture the controller is writing
  *  (see followcapture.ts). Renders nothing; it sits here for the status. */
 export function CaptureFollow({ live, path, failing, onOpen }: {
@@ -200,6 +199,7 @@ export function CaptureFollow({ live, path, failing, onOpen }: {
   return null;
 }
 
+/** The always-visible row in the toolbar: three numbers, three buttons, one status chip. */
 export function CaptureBar() {
   const { status, busy, pending, form, setForm, begin, stop, open, setOpen, fetchError } = useCapture();
   const pf = status?.preflight;

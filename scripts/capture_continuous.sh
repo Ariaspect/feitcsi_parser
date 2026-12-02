@@ -4,9 +4,12 @@
 # back-to-back instead of on the hour, so the only gap between segments is the
 # ssh setup and driver arm (~2-5 s) rather than cron's 5 minutes.
 #
-#   systemctl --user start csi-capture
-# or by hand:
 #   ./capture_continuous.sh
+#
+# Not in use: cron, then the web's capture controls (docs/capture_tab.md) and
+# the board's always-on stream (backend/stream_run.py) took its place. It ran
+# under a user unit on the capture laptop (~/.config/systemd/user/csi-capture.service),
+# which is not in this repository.
 #
 # Why segments at all, rather than one endless stream: tag 18 packs the group
 # id into 16 bits, so it wraps after 65536 groups. At the measured 19.2

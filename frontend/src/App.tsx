@@ -1,3 +1,9 @@
+// The page: a capture picker and filter toolbar over four tabs -- Channel (amplitude, phase, CSI-ratio and CIR heatmaps
+// of the open capture, with the webcam strip), Doppler (spectrograms of the CSI ratio), Physics (the final presence
+// model's channels and verdict on one window of the capture) and Realtime (the final model on the board's always-on
+// stream). The capture controls sit in the toolbar (Capture.tsx). Captures are the board's MediaTek .bin files; the
+// backend still opens FeitCSI .dat files too.
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { defaultCapture, fetchCaptureConditions, fetchCaptures, fetchDoppler, fetchFilters, fetchMeta, formatBytes, truncateCaptureName, type CaptureFile, type DopplerMetric, type Filters, type Meta } from "./api";
 import { TWILIGHT } from "./colormap";
@@ -91,8 +97,6 @@ function FoldedPanel({
   );
 }
 
-/** What a Doppler panel needs to label its frequency axis: how many rows the
- *  server sent, and what the bottom and top rows mean in hertz. */
 // The CIR panel's delay axis. One tap is c / 80 MHz = 3.75 m of EXCESS path,
 // and the panel is cropped to 8 taps either side of centre because a 5 m room
 // with a 7 m diagonal can only fill about four: a single-bounce echo is at
@@ -103,6 +107,8 @@ const CIR_TAP_METRES = 3.75;
 const CIR_ROWS = 2 * CIR_CROP_TAPS + 1;
 const CIR_HALF_SPAN_M = CIR_CROP_TAPS * CIR_TAP_METRES;
 
+/** What a Doppler panel needs to label its frequency axis: how many rows the
+ *  server sent, and what the bottom and top rows mean in hertz. */
 interface DopplerGeom {
   rows: number;
   fMin: number;
@@ -173,9 +179,11 @@ export function App() {
   // backend. Off shows the amplitude exactly as decoded, which is what to use
   // when judging the correction itself.
   const [agc, setAgc] = useState<boolean>(true);
-  // STFT window, in seconds rather than frames: frame rate runs 5-18 Hz across
-  // captures, so a fixed frame count would mean a different physical window on
-  // every file. Longer window = finer frequency resolution, fewer columns.
+  // STFT window, in seconds rather than frames: frame rate differs across
+  // captures (about 19 Hz at the capture script's default 0.05 s stimulus,
+  // 42-44 Hz at the 0.02 s the dataset was taken at), so a fixed frame count
+  // would mean a different physical window on every file. Longer window =
+  // finer frequency resolution, fewer columns.
   const [winSeconds, setWinSeconds] = useState<number>(10);
   // Row count and Nyquist are properties of the capture's own frame rate, so
   // they are not known until the first response comes back.
@@ -428,7 +436,7 @@ export function App() {
     <div className={`${dark ? "dark " : ""}font-sans bg-background text-foreground min-h-screen`}>
       <div className="sticky top-0 z-50 bg-background/80 backdrop-blur-sm border-b">
         <div className="max-w-7xl mx-auto px-4 py-2.5 flex flex-wrap gap-3 items-center">
-          <h1 className="text-base font-bold tracking-tight mr-auto">FeitCSI Heatmap</h1>
+          <h1 className="text-base font-bold tracking-tight mr-auto">WiFi CSI Presence</h1>
 
           <div className="flex flex-col gap-0.5">
             <Label htmlFor="path" className="text-[10px] text-muted-foreground uppercase tracking-wide">Capture</Label>
@@ -444,11 +452,11 @@ export function App() {
                     middle. These captures differ in their tails, so the CSS
                     default of cutting the end throws away the only part that
                     tells them apart. */}
-                <SelectValue placeholder={captures === null ? "Loading…" : "Select a .dat file"}>
+                <SelectValue placeholder={captures === null ? "Loading…" : "Select a capture"}>
                   {(value) => {
                     const cap = (captures ?? []).find((c) => c.path === value);
                     if (!cap) {
-                      return captures === null ? "Loading…" : "Select a .dat file";
+                      return captures === null ? "Loading…" : "Select a capture";
                     }
                     return truncateCaptureName(cap.filename, CAPTURE_NAME_CHARS);
                   }}
@@ -607,7 +615,7 @@ export function App() {
             size="sm"
             onClick={() => setAgc((v) => !v)}
             className="h-8"
-            title="Remove the receiver's per-gain-state amplitude distortion. Its AGC holds the level flat but each gain state has its own frequency response, so gain steps show as single-frame vertical stripes that are the radio rather than the room. Affects the amplitude and CIR panels; the CSI ratio divides the gain out and is untouched. MediaTek captures only."
+            title="Remove the receiver's per-gain-state amplitude distortion. Its AGC holds the level flat but each gain state has its own frequency response, so gain steps show as single-frame vertical stripes that are the radio rather than the room. Affects the amplitude panel only: the CSI ratio divides the gain out, so the ratio panels and the CIR and Doppler built on it are untouched. MediaTek captures only."
           >
             <SlidersHorizontalIcon data-icon="inline-start" />
             AGC Correction {agc ? "On" : "Off"}
@@ -835,16 +843,18 @@ export function App() {
 
             <Separator className="my-2" />
             <p className="text-xs text-muted-foreground">
-              Channel impulse response: the raw channel (rx0/tx0), not the
-              ratio, inverse-FFT'd from subcarrier into delay. Rows are delay
-              taps, not subcarriers — re-centred onto the same middle-of-row
-              axis the panels above use, but unlike those, the peak here is
-              <i>not</i> zero-delay: a single channel has no CFO/SFO
-              cancellation, so it sits off-centre by this capture's own
-              uncalibrated timing offset, fairly stable frame to frame.
-              Read it for <i>relative</i> delay between echoes — a second,
-              smaller peak next to the main one — not absolute time-of-flight
-              from the row's centre.
+              Channel impulse response of the CSI ratio, not of a single
+              channel: the second transmit chain over the first (tpi1/tpi0 —
+              the &quot;rx1/rx0&quot; of the ratio panels above), inverse-FFT'd
+              from subcarrier into delay, in dB below each frame's own peak.
+              Rows are delay taps, not subcarriers — re-centred onto the same
+              middle-of-row axis the panels above use, 3.75 m of excess path
+              each. Both chains come out of one packet and one timing
+              recovery, so the receiver's timing jitter cancels; the price is
+              that a ratio is the difference of two impulse responses, so a
+              peak is a delay at which the two chains <i>disagree</i> —
+              &quot;something changed about 10 m further out than the direct
+              path&quot;, never &quot;a reflector sits 10 m away&quot;.
             </p>
 
             <Heatmap
@@ -869,7 +879,6 @@ export function App() {
               mimo={mimo}
               sourceMac={sourceMac}
               interpolate={interpolate}
-              agc={agc}
               dark={dark}
             />
               </div>

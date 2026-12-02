@@ -1,10 +1,10 @@
-"""The Physics tab's series computed faster, for the board (user 2026-11-13: cut the ~5 s a minute without losing
-accuracy). Same channels, same formulas, same windows as ``tfm_phys.series``; only how the arithmetic is arranged
-changes, so values agree to floating-point rounding (checked over every labelled window by
-scripts/verify_tfm_phys_fast.py). numpy only. The Physics tab computes its series with this.
+"""The final model's series (``backend.tfm_phys``) computed faster, for the board (user 2026-11-13: cut the ~5 s a
+minute without losing accuracy). Same channels, same formulas, same windows as ``tfm_phys.series``; only how the
+arithmetic is arranged changes, so values agree to floating-point rounding. numpy only. The Physics tab, the Realtime
+tab and the board compute their series with this.
 
-Where the time went on the board (one core, seq15pwu, a minute with a fan seen: 5.2 s, now 2.2 s; seq13pw 4.4 -> 1.9 s;
-the board's numpy has no BLAS and no SIMD, so every pass over the data counts) and what changed:
+Where the time went on the board (one core, a minute with a fan seen: 4.4 -> 1.9 s; the board's numpy has no BLAS and
+no SIMD, so every pass over the data counts) and what changed:
 
 * decode (0.50 -> 0.23 s): ``decode2`` writes the 14-bit values straight into the complex output (the fftshift
   folded into the byte gather, nulls filled in place: bit-identical); the (frames, 2, live) tensor is not copied
@@ -13,11 +13,11 @@ the board's numpy has no BLAS and no SIMD, so every pass over the data counts) a
   subcarriers went through numpy's masked-array path; here |g| is taken once and the median is ``np.median`` when
   nothing is NaN (the same order statistic, bit-identical). The ~85-lag refine screens with squared magnitudes and
   recomputes exactly every lag near the best, so the swing period is the exact one.
-* FarSense (1.36 -> 0.75 s, three runs): the in-band DFT of every 10 s window was a complex-by-real product redone
-  on windows that overlap 80 %; here one real product per stretch between window edges (absolute phase), a window's
-  DFT the sum of its stretches shifted to the window start minus the window mean's own DFT. The selected columns'
-  autocorrelations are summed as one inverse FFT of their weighted power spectra. BNR per angle, best projection
-  and first peak as ``farsense``.
+* FarSense (1.36 -> 0.75 s): the in-band DFT of every 10 s window was a complex-by-real product redone on windows that
+  overlap 80 %; here one real product per stretch between window edges (absolute phase), a window's DFT the sum of
+  its stretches shifted to the window start minus the window mean's own DFT. The selected columns' autocorrelations
+  are summed as one inverse FFT of their weighted power spectra. BNR per angle, best projection and first peak as
+  ``farsense``.
 * breathing lines (1.19 -> 0.27 s): the 245-subcarrier grid was resampled and swing-averaged to read every 8th
   column -- the grid g already holds (bit-identical); each 20 s window's 62 x 62 covariance is summed from the
   stretches between window edges; the eight components' prominences in one go, the power at the reference band's
@@ -27,8 +27,8 @@ the board's numpy has no BLAS and no SIMD, so every pass over the data counts) a
   subspace is a running sum.
 * swing share (0.22 -> 0.06 s): the 6 s and 1 s moving averages are running sums instead of convolutions.
 
-Checked over all 1,426 labelled windows (scripts/verify_tfm_phys_fast.py): swing period identical, channels within
-2e-10 relative, P within 1.3e-11, no verdict changes.
+Checked on 2026-11-13 over all 1,426 labelled windows: swing period identical, channels within 2e-10 relative, P within
+1.3e-11, no verdict changes; for the final model, scripts/verify_deck_model.py compares the P of every deck window.
 """
 
 from __future__ import annotations
@@ -577,14 +577,10 @@ def series_grid(G: dict[str, Any], channels: list[str] | None = None, timings: d
     w = max(a, ab)
     S["swing_ab"] = np.full(N, ab)
     lap("swing share")
-    Ag = sync_average(g, T) if (w != 0 and want & {"pk_w", "bs_w"}) or want & {"pk_u", "bs_u"} else None
-    gw = None if w == 0 else g - w * Ag if want & {"pk_w", "bs_w"} else None
-    gu = g - Ag + np.nanmean(g, 0) if want & {"pk_u", "bs_u"} else None
+    gw = g - w * sync_average(g, T) if w != 0 and want & {"pk_w", "bs_w"} else None
     pk, S["rpm"] = farsense_pk(g, fab, fs, rpm=True)
     if "pk_w" in want:
         S["pk_w"] = pk if w == 0 else farsense_pk(gw, fab, fs, rpm=False)[0]
-    if "pk_u" in want:
-        S["pk_u"] = farsense_pk(gu, fab, fs, rpm=False)[0]
     lap("FarSense")
     if want & {"g15_res", "u_g15v"}:
         gg, _, _ = af8.resample(gated8(G["full1"], G["live"]) / G["h0"], tt)
@@ -599,8 +595,6 @@ def series_grid(G: dict[str, Any], channels: list[str] | None = None, timings: d
     bs_all, S["bs_f"] = bs_lines(g, fs, gram)
     if "bs_w" in want:
         S["bs_w"] = bs_all if w == 0 else bs_lines(gw, fs, gram)[0]
-    if "bs_u" in want:
-        S["bs_u"] = bs_lines(gu, fs, gram)[0]
     lap("breathing lines (bs)")
     span = float(tt[-1] - tt[0]) if len(tt) > 1 else 0.0
     rate = (len(tt) - 1) / span if span > 0 else float("nan")     # the CSI rate the training's 30 Hz floor applies to

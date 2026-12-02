@@ -1,7 +1,7 @@
 [project]
 name = "feitcsi-parser"
 version = "0.1.0"
-description = "FeitCSI realtime heatmap — FastAPI backend + React/uPlot frontend"
+description = "Wi-Fi CSI presence detection on an LG TV board (MediaTek MT7921): the final model, its streaming runtime, the capture pipeline, and a FastAPI + React web app"
 readme = "README.md"
 authors = [
     { name = "Ariaspect", email = "keeminjoon@kaist.ac.kr" }
@@ -11,8 +11,14 @@ dependencies = [
     "CSIKit>=2.5",
     "fastapi>=0.115",
     "numpy>=1.26",
-    # backend.presence needs butter/filtfilt for the respiration bandpass.
-    # It arrives with CSIKit today, but importing it directly makes it ours.
+    # scripts/gt_tables.py, scripts/verify_deck_model.py and the tests read
+    # tables with it. It arrives with CSIKit today; importing it directly
+    # makes it ours.
+    "pandas>=2.0",
+    # backend/app.py's request models (model_dump: v2).
+    "pydantic>=2",
+    # backend.farsense's optional high-pass (butter/filtfilt). The board runs
+    # without it; the default path is numpy only.
     "scipy>=1.11",
     "uvicorn[standard]>=0.30",
 ]

@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from backend.app import app
 
 CAPTURES = Path(__file__).resolve().parent.parent / "captures"
+REAL = "csi_ratio_phase_time_unwrapped"     # the real-valued Doppler metric (one-sided axis)
 
 
 def _capture_or_skip(name: str = "capture.dat") -> Path:
@@ -27,7 +28,7 @@ def test_doppler_grid_matches_its_headers() -> None:
     idx = get_index(p)
     r = TestClient(app).get("/api/doppler", params={
         "path": str(p), "t0": float(idx.times[0]), "t1": float(idx.times[-1]),
-        "metric": "amplitude", "win_seconds": 10.0,
+        "metric": REAL, "win_seconds": 10.0,
     })
     assert r.status_code == 200
     h = r.headers
@@ -40,7 +41,7 @@ def test_doppler_grid_matches_its_headers() -> None:
 
 @pytest.mark.parametrize("params,detail", [
     ({"metric": "csi_cir"}, "metric"),
-    ({"metric": "amplitude", "win_seconds": 30.0, "t1_offset": 1.0}, "too few"),
+    ({"metric": REAL, "win_seconds": 30.0, "t1_offset": 1.0}, "too few"),
 ])
 def test_doppler_rejects_bad_parameters(params: dict, detail: str) -> None:
     from backend.tiles import get_index
@@ -63,7 +64,7 @@ def test_doppler_clamps_rather_than_refusing_a_long_window() -> None:
     t0 = float(get_index(p).times[0])
     r = TestClient(app).get("/api/doppler", params={
         "path": str(p), "t0": t0, "t1": t0 + 20.0,
-        "metric": "amplitude", "win_seconds": 600.0,
+        "metric": REAL, "win_seconds": 600.0,
     })
     assert r.status_code == 200
     assert float(r.headers["X-Doppler-WinSeconds"]) < 600.0
@@ -72,7 +73,7 @@ def test_doppler_clamps_rather_than_refusing_a_long_window() -> None:
 
 def test_doppler_refuses_a_path_outside_the_capture_roots() -> None:
     r = TestClient(app).get("/api/doppler", params={
-        "path": "/etc/hostname", "t0": 0, "t1": 1e9, "metric": "amplitude",
+        "path": "/etc/hostname", "t0": 0, "t1": 1e9, "metric": "csi_ratio_complex",
     })
     assert r.status_code == 404
 
@@ -99,7 +100,7 @@ def test_real_metrics_report_a_one_sided_axis() -> None:
     idx = get_index(p)
     r = TestClient(app).get("/api/doppler", params={
         "path": str(p), "t0": float(idx.times[0]), "t1": float(idx.times[-1]),
-        "metric": "amplitude", "win_seconds": 10.0,
+        "metric": REAL, "win_seconds": 10.0,
     })
     assert r.status_code == 200
     assert float(r.headers["X-Doppler-FMin"]) == 0.0
@@ -120,7 +121,7 @@ def test_the_complex_ratio_axis_is_two_sided() -> None:
     common = {"path": str(p), "t0": t0, "t1": t1, "win_seconds": 10.0}
 
     cx = TestClient(app).get("/api/doppler", params={**common, "metric": "csi_ratio_complex"})
-    real = TestClient(app).get("/api/doppler", params={**common, "metric": "amplitude"})
+    real = TestClient(app).get("/api/doppler", params={**common, "metric": REAL})
     assert cx.status_code == 200, cx.text
     assert real.status_code == 200
 
@@ -188,13 +189,22 @@ def test_a_positive_shift_lands_in_the_upper_half_of_the_grid(monkeypatch) -> No
     assert peak_row < rows // 2, "a +0.3 Hz tone was served below the zero row"
 
 
-def test_the_complex_metric_needs_no_orientation_reference() -> None:
-    """It reads the raw ratio, so it works without a transmitter selected.
+def test_the_complex_metric_reads_the_raw_ratio_planes() -> None:
+    """The complex ratio is rebuilt from the planes the NIC delivered (``tiles.RATIO_PLANES``), with no swap correction.
 
-    The time-unwrapped phase metric is built on the corrected ratio and needs
-    one; this is the difference, and it is why the complex panel is the one
-    that draws on an unfiltered capture.
+    Pinned because the choice is load-bearing rather than incidental, and it
+    is not free: uncorrected, 1.2% of frame steps exceed pi outright, and a pi
+    step is a broadband impulse with energy inside 0.1-0.6 Hz. Both planes
+    move together -- a swap negates the phase and the dB amplitude, so a mixed
+    pair would describe a ratio the radio never saw.
     """
+    from backend.tiles import RATIO_PLANES
+
+    assert RATIO_PLANES == ("csi_ratio_amplitude", "csi_ratio_phase")
+
+
+def test_the_complex_metric_needs_no_orientation_reference() -> None:
+    """It reads the raw ratio, so it works without a transmitter selected."""
     from backend.tiles import get_index
 
     p = _capture_or_skip()
@@ -279,7 +289,6 @@ def test_the_static_profile_takes_the_ratio_gain_out_of_the_colour() -> None:
     idx = tiles.get_index(p)
     t0, t1 = float(idx.times[0]), float(idx.times[-1])
     rng = np.random.default_rng(0)
-    base = None
 
     def series_scaled(scale: float):
         def fake(path, index, frame_ids, times, interpolate, *, mimo, source_mac):

@@ -298,7 +298,7 @@ describe("fetchDoppler", () => {
 
   it("parses the grid and the doppler headers", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => dopplerResponse(20, 129)));
-    const tile = await fetchDoppler("c.dat", 0, 200, "amplitude", 30);
+    const tile = await fetchDoppler("c.dat", 0, 200, "csi_ratio_phase_time_unwrapped", 30);
     expect(tile.width).toBe(20);
     expect(tile.height).toBe(129);
     expect(tile.grid.length).toBe(20 * 129);
@@ -313,7 +313,7 @@ describe("fetchDoppler", () => {
   it("sends win_seconds and the filter params", async () => {
     const spy = vi.fn(async (_url: string) => dopplerResponse(4, 5));
     vi.stubGlobal("fetch", spy);
-    await fetchDoppler("c.dat", 1, 2, "amplitude", 45, undefined, "2x2", "aa:bb");
+    await fetchDoppler("c.dat", 1, 2, "csi_ratio_phase_time_unwrapped", 45, undefined, "2x2", "aa:bb");
     const url = String(spy.mock.calls[0][0]);
     expect(url).toContain("/api/doppler?");
     expect(url).toContain("win_seconds=45");
@@ -331,7 +331,7 @@ describe("fetchDoppler", () => {
 
   it("throws with the server status on an error", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("too short", { status: 400 })));
-    await expect(fetchDoppler("c.dat", 0, 1, "amplitude", 600)).rejects.toThrow(/400/);
+    await expect(fetchDoppler("c.dat", 0, 1, "csi_ratio_phase_time_unwrapped", 600)).rejects.toThrow(/400/);
   });
 });
 

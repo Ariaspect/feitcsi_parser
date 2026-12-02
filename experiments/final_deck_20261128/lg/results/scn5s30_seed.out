@@ -1,8 +1,0 @@
-rows 1246 {'env1': 270, 'env2': 442, 'env3': 275, 'env3-1': 110, 'scnC': 149}
-pieces 3439 {'A': 439, 'B': 175, 'C': 1883, 'D': 922}
-piece errors 0 []
-check A max|dP| vs capture-level 30 s 0.0
-A 439 windows; max|mean - stored| 2.950363153786384e-08
-B 175 windows; max|mean - stored| 2.9612731933248426e-08
-C 1883 windows; max|mean - stored| 2.9755401587117092e-08
-D 922 windows; max|mean - stored| 2.9448699923051436e-08

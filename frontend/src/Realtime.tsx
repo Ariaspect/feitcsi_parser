@@ -15,7 +15,7 @@ import { Chart } from "./Chart";
 import { formatClock } from "./series";
 import { firstAtOrAfter } from "./rtseries";
 
-// The Realtime tab: the 13F / 15F presence verdict every 5 s on the last minute of an always-on CSI stream
+// The Realtime tab: the final model's (13F) presence verdict every 5 s on the last minute of an always-on CSI stream
 // (backend/realtime_presence.py, on the frames backend/realtime.py reads). It runs on the server that reaches the
 // board, whether or not this tab is open; the tab polls what is new once a second and keeps the last hour.
 
@@ -26,7 +26,7 @@ const WINDOWS: [number, string][] = [
   [900, "15 min"],
   [3600, "1 h"],
 ];
-const MODEL_COLORS: Record<string, string> = { seq13pw: "#7c3aed", seq15pwu: "#ea580c" };
+const LINE = "#7c3aed";
 const OCCUPIED = "#dc2626";
 const EMPTY = "#059669";
 
@@ -77,12 +77,11 @@ export function Realtime({ dark }: { dark: boolean }) {
     const poll = async () => {
       try {
         const j = judgedRef.current;
-        // the movement series is not drawn: ask only for what is new since now
-        const s = await fetchRealtimeStatus(Date.now() / 1000, KEEP_S, controller.signal,
-                                            j.length ? j[j.length - 1].t : 0);
+        // only the judgments after the last one held
+        const s = await fetchRealtimeStatus(KEEP_S, controller.signal, j.length ? j[j.length - 1].t : 0);
         if (!alive) return;
         setStatus(s);
-        setJudged((prev) => mergeJudged(prev, s.presence?.rows ?? [], s.now, KEEP_S));
+        setJudged((prev) => mergeJudged(prev, s.presence.rows, s.now, KEEP_S));
         setError(null);
       } catch (err) {
         if (!alive || controller.signal.aborted) return;
@@ -188,16 +187,18 @@ function Presence({ presence, rows, now, domain, width, dark, win, setWin }: {
   const shown = rows.filter((r) => r.t >= domain[0]);
   // a line breaks where judgments stop (stream gap, capture hand-off, no reference)
   const times: number[] = [];
-  const vals: Record<string, (number | null)[]> = Object.fromEntries(presence.models.map((m) => [m.key, []]));
+  const vals: (number | null)[] = [];
   shown.forEach((r, i) => {
     if (i && r.t - shown[i - 1].t > 2.5 * presence.hop_s) {
       times.push((r.t + shown[i - 1].t) / 2);
-      presence.models.forEach((m) => vals[m.key].push(null));
+      vals.push(null);
     }
     times.push(r.t);
-    presence.models.forEach((m) => vals[m.key].push(typeof r[m.key] === "number" ? (r[m.key] as number) : null));
+    vals.push(r.p ?? null);
   });
-  const last = [...rows].reverse().find((r) => presence.models.some((m) => typeof r[m.key] === "number"));
+  const last = [...rows].reverse().find((r) => r.p != null);
+  const p = last?.p ?? null;
+  const occ = p != null && p > presence.threshold;
   const stale = last != null && now - last.t > 4 * presence.hop_s;
   const ref = presence.reference;
   const installs = shown.filter((r) => r.install_minute != null);
@@ -205,28 +206,21 @@ function Presence({ presence, rows, now, domain, width, dark, win, setWin }: {
   return (
     <section className="space-y-3">
       <div className="grid gap-3 sm:grid-cols-2">
-        {presence.models.map((m) => {
-          const p = last && typeof last[m.key] === "number" ? (last[m.key] as number) : null;
-          const occ = p != null && p > presence.threshold;
-          const bg = p == null || stale ? "#6b7280" : occ ? OCCUPIED : EMPTY;
-          return (
-            <div key={m.key} className="rounded-lg p-4 text-white shadow-sm" style={{ background: bg }}>
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="text-lg font-semibold">{m.label}</span>
-                <span className="text-sm tabular-nums opacity-90">P {p == null ? "—" : p.toFixed(3)}</span>
-              </div>
-              <div className="mt-1 text-4xl font-bold tracking-wide">
-                {p == null ? "—" : occ ? "OCCUPIED" : "EMPTY"}
-              </div>
-              <div className="mt-2 h-1.5 w-full rounded bg-white/30">
-                <div className="h-1.5 rounded bg-white" style={{ width: `${100 * (p ?? 0)}%` }} />
-              </div>
-              <div className="mt-2 text-[11px] opacity-90 tabular-nums">
-                {last ? `window ending ${formatClock(last.t, 60)}${stale ? " — no new judgment" : ""}` : presence.detail}
-              </div>
-            </div>
-          );
-        })}
+        <div className="rounded-lg p-4 text-white shadow-sm" style={{ background: p == null || stale ? "#6b7280" : occ ? OCCUPIED : EMPTY }}>
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-lg font-semibold">{presence.label}</span>
+            <span className="text-sm tabular-nums opacity-90">P {p == null ? "—" : p.toFixed(3)}</span>
+          </div>
+          <div className="mt-1 text-4xl font-bold tracking-wide">
+            {p == null ? "—" : occ ? "OCCUPIED" : "EMPTY"}
+          </div>
+          <div className="mt-2 h-1.5 w-full rounded bg-white/30">
+            <div className="h-1.5 rounded bg-white" style={{ width: `${100 * (p ?? 0)}%` }} />
+          </div>
+          <div className="mt-2 text-[11px] opacity-90 tabular-nums">
+            {last ? `window ending ${formatClock(last.t, 60)}${stale ? " — no new judgment" : ""}` : presence.detail}
+          </div>
+        </div>
       </div>
 
       {presence.installing ? (
@@ -242,9 +236,7 @@ function Presence({ presence, rows, now, domain, width, dark, win, setWin }: {
 
       <div className="space-y-2 rounded-md border p-3">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
-          {presence.models.map((m) => (
-            <span key={m.key}><span style={{ color: MODEL_COLORS[m.key] }}>━</span> {m.label} P</span>
-          ))}
+          <span><span style={{ color: LINE }}>━</span> {presence.label} P</span>
           <span><span style={{ color: "#b45309", opacity: 0.5 }}>■</span> install minutes</span>
           <span className="ml-auto flex gap-1">
             {WINDOWS.map(([s, label]) => (
@@ -258,7 +250,7 @@ function Presence({ presence, rows, now, domain, width, dark, win, setWin }: {
         <Chart
           width={width - 26} dark={dark} height={200} times={times} domain={domain} xMode="clock"
           yDomain={[0, 1]} yLabel="P(occupied), last minute"
-          series={presence.models.map((m) => ({ values: vals[m.key], color: MODEL_COLORS[m.key], width: 1.6, label: m.label }))}
+          series={[{ values: vals, color: LINE, width: 1.6, label: presence.label }]}
           guides={[{ value: presence.threshold, color: "#9aa5b1", label: "0.5" }]}
           bands={installs.map((r) => ({ t0: r.t - presence.window_s, t1: r.t }))} bandColor="#b45309"
         />
@@ -266,9 +258,9 @@ function Presence({ presence, rows, now, domain, width, dark, win, setWin }: {
           <div>
             Every {presence.hop_s} s the last {presence.window_s - 1} s window is judged · trained on{" "}
             {presence.trained_on.join(" + ")} · calibrated on this room&apos;s {presence.install_minutes} install empty
-            minutes · occupied when P &gt; {presence.threshold} (13F, the final model: one net over the whole window; 15F:
-            the 5-seed mean) · a window under 30 Hz is not judged. A person shows within about 5 s of
-            arriving; &quot;empty&quot; needs a whole empty minute.
+            minutes · occupied when P &gt; {presence.threshold} (the final model: one net over the whole window) · a
+            window under 30 Hz is not judged. A person shows within about 5 s of arriving; &quot;empty&quot; needs a
+            whole empty minute.
           </div>
           {ref && (
             <div>

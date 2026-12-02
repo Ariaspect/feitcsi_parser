@@ -1,4 +1,7 @@
-"""FastAPI app serving FeitCSI parsed readings as JSON and binary tiles."""
+"""The web app's API (FastAPI): capture listing, metadata and filters, the heatmap tiles and Doppler of the Live view,
+labels, the Physics tab (the final model on one window), the Capture controls and the Realtime tab's stream and
+judgments; it also serves the built frontend. Captures are MediaTek ``.bin`` (the board) or FeitCSI ``.dat`` (Intel AX200)
+files under ``captures/``."""
 
 from __future__ import annotations
 
@@ -19,19 +22,16 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import capture_control, realtime, truth as truthmod
-from .stream import get_stream
 from .tiles import (
     DOPPLER_METRICS,
     TILE_METRICS,
     compute_doppler,
     compute_tile,
     get_index,
-    reset_tile_caches,
 )
 from .index import parse_mac_filter, parse_mimo_filter
 
 DEFAULT_PATH = "captures/capture.dat"
-DEFAULT_WINDOW = 200
 
 CAPTURES_DIR = Path(__file__).resolve().parent.parent / "captures"
 # .dat = FeitCSI, .bin = MediaTek.
@@ -177,54 +177,9 @@ def resolve_capture_path(path: str) -> Path:
     raise not_found
 
 
-@app.get("/api/snapshot")
-def snapshot(
-    path: str = Query(DEFAULT_PATH, description="Path to .dat file"),
-    max_packets: int = Query(DEFAULT_WINDOW, ge=1, le=10000),
-) -> dict:
-    p = resolve_capture_path(path)
-
-    # Cached per path: decodes only the bytes appended since the last poll,
-    # so refresh cost tracks new frames rather than total capture size.
-    stream = get_stream(p)
-    try:
-        stream.update()
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Parse error: {exc}") from exc
-
-    window = stream.snapshot(max_packets=max_packets)
-
-    amp_finite = window.amplitude[np.isfinite(window.amplitude)]
-    phase_finite = window.phase[np.isfinite(window.phase)]
-    ratio_amp_finite = window.ratio_amplitude[np.isfinite(window.ratio_amplitude)]
-    ratio_phase_finite = window.ratio_phase[np.isfinite(window.ratio_phase)]
-
-    return {
-        "filename": window.filename,
-        "chipset": window.chipset,
-        "bandwidth": window.bandwidth,
-        "num_subcarriers": window.num_subcarriers,
-        "total_packets": stream.total_frames,
-        "window_packets": len(window),
-        "time_seconds": window.time_seconds.tolist(),
-        "amplitude": window.amplitude.tolist(),
-        "phase": window.phase.tolist(),
-        "ratio_amplitude": window.ratio_amplitude.tolist(),
-        "ratio_phase": window.ratio_phase.tolist(),
-        "amp_min": float(np.nanmin(amp_finite)) if amp_finite.size else 0.0,
-        "amp_max": float(np.nanmax(amp_finite)) if amp_finite.size else 1.0,
-        "phase_min": float(np.nanmin(phase_finite)) if phase_finite.size else -np.pi,
-        "phase_max": float(np.nanmax(phase_finite)) if phase_finite.size else np.pi,
-        "ratio_amp_min": float(np.nanmin(ratio_amp_finite)) if ratio_amp_finite.size else 0.0,
-        "ratio_amp_max": float(np.nanmax(ratio_amp_finite)) if ratio_amp_finite.size else 1.0,
-        "ratio_phase_min": float(np.nanmin(ratio_phase_finite)) if ratio_phase_finite.size else -np.pi,
-        "ratio_phase_max": float(np.nanmax(ratio_phase_finite)) if ratio_phase_finite.size else np.pi,
-    }
-
-
 @app.get("/api/meta")
 def meta(
-    path: str = Query(..., description="Path to .dat file"),
+    path: str = Query(..., description="Path to the capture file"),
     mimo: str | None = Query(None, description="MIMO filter: 'all' or 'NxM' (e.g. '2x1', '2x2')"),
     source_mac: str | None = Query(None, description="Source MAC filter, e.g. 'd8:3a:dd:29:22:f5'"),
 ) -> dict:
@@ -272,7 +227,7 @@ def meta(
 
 
 @app.get("/api/filters")
-def filters(path: str = Query(..., description="Path to .dat file")) -> dict:
+def filters(path: str = Query(..., description="Path to the capture file")) -> dict:
     """Distinct MIMO modes and source MACs present in a capture.
 
     Used to populate the frontend dropdowns. Cheap (header scan only).
@@ -296,7 +251,7 @@ def filters(path: str = Query(..., description="Path to .dat file")) -> dict:
 
 @app.get("/api/tile")
 def tile(
-    path: str = Query(..., description="Path to .dat file"),
+    path: str = Query(..., description="Path to the capture file"),
     t0: float = Query(..., description="Start of requested time window (seconds)"),
     t1: float = Query(..., description="End of requested time window (seconds)"),
     width: int = Query(1600, ge=1, description="Output columns (client plot width in pixels; capped at 4096)"),
@@ -315,8 +270,8 @@ def tile(
         "distortion. The NIC's AGC holds the level flat but each gain state "
         "has its own frequency response, so gain steps show as single-frame "
         "vertical stripes in the amplitude view that are the radio, not the "
-        "room. Affects amplitude and the CIR built on it; the CSI ratio "
-        "divides the gain out and is left alone. MediaTek captures only.",
+        "room. Affects the amplitude panel only; the CSI ratio, and the CIR "
+        "built on it, divide the gain out and are left alone. MediaTek captures only.",
     ),
 ) -> Response:
     """Pre-aggregated grid at display resolution, as raw little-endian float32.
@@ -412,8 +367,8 @@ def doppler(
     same client-side renderer draws it.
 
     The frequency axis runs ``X-Doppler-FMin`` to ``X-Doppler-FMax``, and
-    whether it is one-sided depends on the metric. ``amplitude`` and
-    ``csi_ratio_phase_time_unwrapped`` are real signals: their spectra are
+    whether it is one-sided depends on the metric.
+    ``csi_ratio_phase_time_unwrapped`` is a real signal: its spectrum is
     conjugate-symmetric, ``FMin`` is 0, and the sign of the Doppler shift is
     not recoverable -- approaching and receding motion land on the same row.
     ``csi_ratio_complex`` is the complex ratio itself, so the axis is
@@ -630,9 +585,9 @@ def tfm_phys_endpoint(
     path: str = Query(..., description="Path to capture file"),
     window: int = Query(0, ge=0, description="Which 60 s window: a capture under 90 s has one, [0, 61) s; a longer one is cut into [60w, 60(w+1)) s"),
 ) -> dict:
-    """The Physics tab: the physics channels (raw and calibrated) and the verdicts of seq13pw, seq15pwu and the
-    17-channel base, all calibrated with the room's five install empty minutes and judged by the model that never saw
-    the capture's room; plus the full-dataset check and the board timing. See ``backend.tfm_phys``."""
+    """The Physics tab: the final model's 13 channels (raw and calibrated) on one window and its verdict -- the net
+    that never saw the capture's room, calibrated by the fold's reference (an environment room's label-free low-P5
+    minutes, the scenario C session's install empty minutes). See ``backend.tfm_phys``."""
     from . import tfm_phys
 
     p = resolve_capture_path(path)
@@ -643,17 +598,16 @@ def tfm_phys_endpoint(
     t0, t1 = out["window_s"]
     truth = _item_truth(p, t0, t1)
     grid = lambda a: None if a is None else [[_json_num(v) for v in row] for row in np.asarray(a, dtype=float)]
-    models = {m: {k: tfm_phys.META["models"][m][k] for k in ("variant", "channels", "log_channels", "calibrated_channels")}
-              for m in tfm_phys.MODELS}
-    verdicts = {m: {"p": _json_num(v["p"]), "label": int(v["label"]), "p_seeds": [_json_num(x) for x in v["p_seeds"]],
-                    "trained_on": v["trained_on"]} for m, v in out["models"].items()}
+    m = tfm_phys.META["models"][tfm_phys.MODEL]
+    v = out["verdict"]
     return {
         "file": p.name,
         "window": out["window"],
         "windows": out["windows"],
         "window_s": out["window_s"],
         "channels": out["channels"],
-        "models": models,
+        "log_channels": m["log_channels"],
+        "calibrated_channels": m["calibrated_channels"],
         "raw": grid(out["raw"]),
         "calibrated": grid(out["calibrated"]),
         "swing_period_s": _json_num(out["swing_period_s"]),
@@ -661,17 +615,16 @@ def tfm_phys_endpoint(
         "swing_ab": _json_num(out["swing_ab"]),
         "w": _json_num(out["w"]),
         "room": _room_json(out["room"]),
+        "reference": out["reference"],
         "reference_minute": bool(out["reference_minute"]),
         # the window's CSI rate; the final model was trained on windows of at least tfm_phys.MIN_RATE_HZ only
         "rate_hz": _json_num(out["rate_hz"]),
         "rate_ok": bool(out["rate_ok"]),
         "min_rate_hz": tfm_phys.MIN_RATE_HZ,
-        "verdicts": verdicts,
+        "verdict": None if v is None else {"p": _json_num(v["p"]), "label": int(v["label"]), "trained_on": v["trained_on"]},
         "threshold": tfm_phys.THRESHOLD,
-        # the final model of seq13pw (one net, seed 0, whole-window training + SWA); None when TFM_PHYS_MODELS=legacy
-        "final_model": None if tfm_phys.LEGACY else {k: tfm_phys.DECK[k] for k in ("model", "seed", "training", "verdict")},
-        "timings": {k: _json_num(v) for k, v in out["timings"].items()},
-        "results": tfm_phys.RESULTS,
+        "model": {k: tfm_phys.DECK[k] for k in ("model", "seed", "training", "verdict")},
+        "timings": {k: _json_num(x) for k, x in out["timings"].items()},
         "truth": {"human": truth.get("gt"), "human_source": truth.get("gt_source"),
                   "condition": truth.get("condition"), "camera": truth.get("camera")},
     }
@@ -679,6 +632,7 @@ def tfm_phys_endpoint(
 
 @app.get("/api/health")
 def health() -> dict:
+    """Liveness check."""
     return {"status": "ok"}
 
 
@@ -1081,19 +1035,18 @@ def _stop_realtime() -> None:
 
 
 @app.get("/api/realtime/status")
-def realtime_status(since: float = 0.0, window_s: float = Query(900.0, ge=10.0, le=realtime.KEEP_S),
+def realtime_status(window_s: float = Query(900.0, ge=10.0, le=realtime.realtime_presence.KEEP_S),
                     psince: float = 0.0) -> dict:
-    """The real-time movement channel: its state, the self ratio every 0.25 s since ``since`` (epoch s; at most the
-    last ``window_s``), frames per second, the threshold and the alarms; and the 13F / 15F judgments every 5 s since
-    ``psince`` (``presence``). See ``backend/realtime.py``, ``backend/realtime_presence.py``."""
+    """The Realtime stream's state and sampling rate, and the final model's judgments every 5 s since ``psince`` (epoch s;
+    at most the last ``window_s``) in ``presence``. See ``backend/realtime.py``, ``backend/realtime_presence.py``."""
     if capture_control.PROXY_URL:
-        return _capture_forward("GET", f"/api/realtime/status?since={since}&window_s={window_s}&psince={psince}")
-    return realtime.monitor().status(since=since, window_s=window_s, psince=psince)
+        return _capture_forward("GET", f"/api/realtime/status?window_s={window_s}&psince={psince}")
+    return realtime.monitor().status(window_s=window_s, psince=psince)
 
 
 @app.post("/api/realtime/install")
 def realtime_install() -> dict:
-    """Take a new install reference for the 13F / 15F judgments from the next five complete minutes (room empty)."""
+    """Take a new install reference for the 13F judgments from the next five complete minutes (room empty)."""
     if capture_control.PROXY_URL:
         return _capture_forward("POST", "/api/realtime/install")
     m = realtime.monitor()
@@ -1113,7 +1066,7 @@ def realtime_install_cancel() -> dict:
 
 @app.post("/api/realtime/start")
 def realtime_start() -> dict:
-    """Start the channel (it starts with the server; this undoes a stop)."""
+    """Start the stream (it starts with the server; this undoes a stop)."""
     if capture_control.PROXY_URL:
         return _capture_forward("POST", "/api/realtime/start")
     m = realtime.monitor()
@@ -1123,28 +1076,11 @@ def realtime_start() -> dict:
 
 @app.post("/api/realtime/stop")
 def realtime_stop() -> dict:
-    """Stop the channel and end its stream on the board (frees the board, stops the stimulus)."""
+    """Stop the stream and end it on the board (frees the board, stops the stimulus)."""
     if capture_control.PROXY_URL:
         return _capture_forward("POST", "/api/realtime/stop", timeout=30.0)
     m = realtime.monitor()
     m.stop()
-    return m.status(window_s=10.0)
-
-
-class RealtimeThreshold(BaseModel):
-    threshold: float
-
-
-@app.post("/api/realtime/threshold")
-def realtime_threshold(body: RealtimeThreshold) -> dict:
-    """Set the alarm threshold on the self ratio (2.14 by default: 43 Hz, measured 2026-11-02)."""
-    if capture_control.PROXY_URL:
-        return _capture_forward("POST", "/api/realtime/threshold", body.model_dump())
-    m = realtime.monitor()
-    try:
-        m.set_threshold(body.threshold)
-    except ValueError as exc:
-        raise HTTPException(400, str(exc))
     return m.status(window_s=10.0)
 
 

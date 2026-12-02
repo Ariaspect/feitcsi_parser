@@ -11,11 +11,11 @@ import pytest
 
 from backend.batch import decode_frames
 from backend.index import HEADER_BYTES, MAX_TICK, TICK_RESOLUTION, FrameIndex
-from backend.parser import load_capture
+from tests.csikit_reference import load_capture
 from backend.tiles import (
     BLOCK_SIZE,
     CHUNK_COLUMNS,
-    TILE_FRAME_BUDGET,
+    CHUNK_FRAME_BUDGET,
     _base_with_context,
     _block_cache,
     _interpolate_time_gaps,
@@ -348,7 +348,7 @@ def test_narrow_range_is_exact(index: FrameIndex) -> None:
     grid, meta = compute_tile(CAPTURE, t0, t1, 400, "amplitude")
 
     assert meta["exact"] is True
-    assert meta["total_in_range"] <= TILE_FRAME_BUDGET
+    assert meta["total_in_range"] <= CHUNK_FRAME_BUDGET
     # The lattice bounds resolution rather than width: dt never goes below the
     # capture's median frame spacing, so a range holding N frames comes back
     # with roughly N columns rather than one per requested pixel.
@@ -968,7 +968,7 @@ def test_fill_handles_zero_and_one_decoded(index: FrameIndex) -> None:
 
 
 # ----------------------------------------------------------------------- #
-#  Derived phase metrics (unwrap / detrend)                               #
+#  Derived metrics                                                        #
 # ----------------------------------------------------------------------- #
 
 
@@ -994,73 +994,30 @@ def test_derived_metrics_are_served(index: FrameIndex) -> None:
             assert np.array_equal(base_has_data, grid_has_data), metric
 
 
-def test_derived_metric_matches_transform_of_decoded_frames(index: FrameIndex) -> None:
-    """The tile path and a direct transform of decoded frames agree.
-
-    Guards the ordering rule: the transform runs per frame on full subcarrier
-    vectors before column aggregation. Transforming after aggregation would
-    unwrap across frames rather than across subcarriers and diverge here.
-    """
-    from backend.phase import unwrap_subcarrier
-
-    # A window small enough that every frame in it is decoded exactly.
-    t0 = float(index.times[0])
-    t1 = float(index.times[min(50, index.count - 1)])
-    grid, meta = compute_tile(CAPTURE, t0, t1, 8, "phase_unwrapped")
-    assert meta["exact"]
-
-    # Frames over the range the *tile* covers: the lattice snaps the window
-    # outwards, so the tile can hold frames past the one that was asked for.
-    lo = int(np.searchsorted(index.times, meta["t0"], side="left"))
-    hi = int(np.searchsorted(index.times, meta["t1"], side="right"))
-    _, phase, _, _ = decode_frames(CAPTURE, index, np.arange(lo, hi))
-    expected = unwrap_subcarrier(phase)
-
-    # Each column holds one frame verbatim (nearest-frame aggregation), so
-    # every column must appear among the transformed frames.
-    for x in range(grid.shape[1]):
-        col = grid[::-1, x]  # undo the row flip applied by compute_tile
-        if np.isnan(col).all():
-            continue
-        assert np.isclose(expected, col, atol=1e-4, equal_nan=True).all(axis=1).any()
-
-
 def test_derived_metric_reuses_the_base_block_decode(index: FrameIndex) -> None:
     """Asking for a derived metric after its base decodes no extra frames."""
     reset_tile_caches()
     t0, t1 = float(index.times[0]), float(index.times[0]) + 1.0
 
-    compute_tile(CAPTURE, t0, t1, 64, "phase")
+    compute_tile(CAPTURE, t0, t1, 64, "csi_ratio_phase")
     after_base = _block_cache.frames_decoded
     assert after_base > 0
 
-    compute_tile(CAPTURE, t0, t1, 64, "phase_unwrapped")
-    compute_tile(CAPTURE, t0, t1, 64, "phase_detrended")
+    compute_tile(CAPTURE, t0, t1, 64, "csi_ratio_phase_time_unwrapped")
     assert _block_cache.frames_decoded == after_base
 
 
 def test_derived_metric_is_not_computed_until_requested(index: FrameIndex) -> None:
     """A block decode must not populate derived entries nobody asked for."""
+    from backend.tiles import DERIVED_METRICS
+
     reset_tile_caches()
     t0, t1 = float(index.times[0]), float(index.times[0]) + 1.0
-    compute_tile(CAPTURE, t0, t1, 64, "phase")
+    compute_tile(CAPTURE, t0, t1, 64, "csi_ratio_phase")
 
-    file_size = CAPTURE.stat().st_size
     keys = {k[1] for k in _block_cache._entries}
-    assert "phase" in keys
-    assert "phase_unwrapped" not in keys
-    assert "phase_detrended" not in keys
-    del file_size
-
-
-def test_derived_metrics_survive_the_sampled_path(index: FrameIndex) -> None:
-    """The stride-sampled branch (filtered/over-budget) also derives correctly."""
-    t0, t1 = float(index.times[0]), float(index.times[-1])
-    grid, meta = compute_tile(CAPTURE, t0, t1, 128, "phase_detrended", mimo=(2, 1))
-    finite = grid[np.isfinite(grid)]
-    if finite.size:
-        # Detrended phase is centred by construction: the fit removes the mean.
-        assert abs(float(np.nanmean(finite))) < 1.0
+    assert "csi_ratio_phase" in keys
+    assert keys.isdisjoint(DERIVED_METRICS)
 
 
 def test_tile_endpoint_serves_derived_metrics(index: FrameIndex) -> None:
@@ -1266,8 +1223,7 @@ def test_needs_reference_follows_the_derivation_chain():
     """Only the metrics that actually correct something ask for a reference."""
     assert _needs_reference("csi_ratio_phase_corrected")
     assert _needs_reference("csi_ratio_amplitude_corrected")
-    assert not _needs_reference("csi_ratio_phase_unwrapped")
-    assert not _needs_reference("phase_detrended")
+    assert not _needs_reference("csi_cir")
     assert not _needs_reference("amplitude")
 
 

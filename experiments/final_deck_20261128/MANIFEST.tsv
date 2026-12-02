@@ -1,34 +1,19 @@
 kind	path_in_package	host	origin	bytes	sha256
-package	lg/e2e/configs.py	lg	/home/lg_csi/ml_lab/data/e2e/configs.py	3366	deb1773fbb93c4a8227f20966e7ea22639085e4fd1fbeb785927e099bce7c013
-package	lg/e2e/e2e.py	lg	/home/lg_csi/ml_lab/data/e2e/e2e.py	49738	2f5caaa315f604f52e7a2fa88242177a1af984797701f1e47c98b6b1b855abb3
 package	lg/e2e/xt_fit.log	lg	/home/lg_csi/ml_lab/data/e2e/xt_fit.log	2157	2f814bc5df789ae8185180f8a92b5ac39ea48463ddbb7acb21e05e93264e1b51
 package	lg/e2e/xt_fit.py	lg	/home/lg_csi/ml_lab/data/e2e/xt_fit.py	1361	d95346c5b14d0587512f08b406b422835165111a848d7d3303b9d8917b723f55
 package	lg/e2e/xt_loeo.py	lg	/home/lg_csi/ml_lab/data/e2e/xt_loeo.py	1891	27815766c298a62d338fa630ec2aeb2cebc100a1df1fe107f51dd50bd3dd9e1d
-package	lg/nets/deck_newcal_inst_nets30.pkl	lg	/home/lg_csi/ml_lab/data/env2data13/embed/deck_newcal_inst_nets30.pkl	134547	a2ffff7747e0e44ff5df262a1bd135244b81d1c030589ae5042b859a2b49df45
-package	lg/nets/tfm_phys_all12_seq13pw.npz	lg	/home/lg_csi/ml_lab/data/env2data13/tfm_phys_all12_seq13pw.npz	172390	d0f06dff839cca97756ba847e8948e0cd01ee52bb73724ef19130706469b8d8a
-package	lg/nets/vaccal_inst_nets.pkl	lg	/home/lg_csi/ml_lab/data/env2data13/vaccal_inst_nets.pkl	762900	38ac099a2c53513a70ada031ceff830834b5df67f613572bf52e09e5ee459de9
-package	lg/scripts/bench_dlag_board.py	lg	/home/lg_csi/ml_lab/scripts/bench_dlag_board.py	5927	32729a42d1e510c4b41c82ef96e69ac027606f83982cbd68eefe042504ce9d6c
-package	lg/scripts/bench_phys30_board.py	lg	/home/lg_csi/ml_lab/scripts/bench_phys30_board.py	3524	fac9c2215c67c3c758c88bd9d31993e770964c7224daee71c8e620fc225fb7f0
 package	lg/scripts/cy_ablation_deck.py	lg	/home/lg_csi/ml_lab/scripts/cy_ablation_deck.py	11872	b5898b79b8e4675fd1fd8b489ab7e9adadd44dacd1601a997e52f878d03bf31f
-package	lg/scripts/cy_ablation_deck_table.py	lg	/home/lg_csi/ml_lab/scripts/cy_ablation_deck_table.py	2181	a32c0adb95e1aed5546ace65e20274ebd5624580b1cc8529755ec6e753f7baaf
 package	lg/scripts/cy_all12.py	lg	/home/lg_csi/ml_lab/scripts/cy_all12.py	3637	9a73fadc35d8daa41ba60f1db157edd848035aba084b3306f8cd97caba12e493
 package	lg/scripts/cy_all12_30.py	lg	/home/lg_csi/ml_lab/scripts/cy_all12_30.py	6202	c72a8b1ffa7dc8ecd493a751bda61b5a7f35f246ed69abbd06411ecb58339a8e
 package	lg/scripts/cy_all12_loeo.py	lg	/home/lg_csi/ml_lab/scripts/cy_all12_loeo.py	5192	9b9c96df614917ab5c09c3ffce603531388aa74c3409b9221b963f9236a565ad
-package	lg/scripts/cy_deck_newcal.py	lg	/home/lg_csi/ml_lab/scripts/cy_deck_newcal.py	5488	396c95f5c5936717021b3a2907b09194fa85f2660b3e3063010efa2a59d6d18a
-package	lg/scripts/cy_deck_newcal_inst.py	lg	/home/lg_csi/ml_lab/scripts/cy_deck_newcal_inst.py	5666	801ec4dea056eba7a6fb829ba137d1eaf8388199ef18bc9ef43b5ecdefc12214
-package	lg/scripts/cy_deck_newcal_pool.py	lg	/home/lg_csi/ml_lab/scripts/cy_deck_newcal_pool.py	2369	28984f64a4279886734e6ccef1c7fa773f1fbc24d6ac1a0db19d64ab6e3a5378
 package	lg/scripts/cy_demo30.py	lg	/home/lg_csi/ml_lab/scripts/cy_demo30.py	4793	85ce986865541f1d04ab8e334593dbd51bc5c4f65dcbdc4b89d6d4c89ee1baaa
-package	lg/scripts/cy_demo30_all.py	lg	/home/lg_csi/ml_lab/scripts/cy_demo30_all.py	3641	7ce7cb90ce7dca86d14ef1f999e69e21750710405a41a8c000f1d2e0f012755b
 package	lg/scripts/cy_env2_extra.py	lg	/home/lg_csi/ml_lab/scripts/cy_env2_extra.py	5898	5140cecba3ff64f74bbd6b7720f65dc64950a192ef06e58c534beb7c8425fb1d
 package	lg/scripts/cy_env2data13.py	lg	/home/lg_csi/ml_lab/scripts/cy_env2data13.py	6998	a3e7a04ef989f02d43e0023eb772b2d01a1df3662dc191e31bb28924bbf8ff58
 package	lg/scripts/cy_featpick.py	lg	/home/lg_csi/ml_lab/scripts/cy_featpick.py	7587	d12fcffc8de995b72315781ea9abc521173924829091de868e74dd5e0c2bfd97
 package	lg/scripts/cy_lowp5.py	lg	/home/lg_csi/ml_lab/scripts/cy_lowp5.py	8786	307b5d3c4727e453d3db4434b6da849508e1e55c434cb3927c92ffe90bfa9268
 package	lg/scripts/cy_lowp5_seed.py	lg	/home/lg_csi/ml_lab/scripts/cy_lowp5_seed.py	2727	8d77f5fb0ea114e4fa44ba6f899dd3950e68bd92f8a6797ac4b49c10d0d1fc5d
-package	lg/scripts/cy_poc_thr.py	lg	/home/lg_csi/ml_lab/scripts/cy_poc_thr.py	2917	632801919b2b544b7f8d5d49d83aa7aa2ba43b0e909e6ee47f06b6cc0576fc04
 package	lg/scripts/cy_proto.py	lg	/home/lg_csi/ml_lab/scripts/cy_proto.py	7489	98bc26d2cc6b874950e2694acdbf9621df5c2849f0b0708233505315c2e84437
-package	lg/scripts/cy_scn5s.py	lg	/home/lg_csi/ml_lab/scripts/cy_scn5s.py	3808	c03d656e153ff1ed4cb33b4e029f2f24f41a14fac074e44c42159bd5e3ca401e
 package	lg/scripts/cy_scn5s30_seed.py	lg	/home/lg_csi/ml_lab/scripts/cy_scn5s30_seed.py	6514	5692f87c6b0278ba17d756d87714c600245eb36fd59bdb096a9b0c4e72f23e4b
-package	lg/scripts/cy_scn5s_seed.py	lg	/home/lg_csi/ml_lab/scripts/cy_scn5s_seed.py	1985	489ec26bf517a005df1ec3e7955b35336d0f9a2c7e2f2434ba0895ad4d651255
 package	lg/scripts/cy_short_b5.py	lg	/home/lg_csi/ml_lab/scripts/cy_short_b5.py	3232	7c47ed48e403f8def743bb29fb52a4f485214264755554aeb859c1dcfcc5458f
 package	lg/scripts/cy_short_eval.py	lg	/home/lg_csi/ml_lab/scripts/cy_short_eval.py	11697	7fa9757915b8a4385cc34ed3bbd760e6f173f6cfb9d83c21af26b8aa56e7f504
 package	lg/scripts/cy_short_extract.py	lg	/home/lg_csi/ml_lab/scripts/cy_short_extract.py	5342	56b485bbc97324827be794ce9b95e0a757a6434671cc67edc66629394073988c
@@ -41,15 +26,8 @@ package	lg/scripts/cy_step4_pretrain.py	lg	/home/lg_csi/ml_lab/scripts/cy_step4_
 package	lg/scripts/cy_traindeploy.py	lg	/home/lg_csi/ml_lab/scripts/cy_traindeploy.py	9796	68bd951622e6bd8ee415116f63699ffaa31bb37eccdec984eabf3d971fbf0553
 package	lg/scripts/cy_ts_extract2.py	lg	/home/lg_csi/ml_lab/scripts/cy_ts_extract2.py	6446	9e04943fdaf0b0637584c2e7e3db33580bb10099c2aac1214fd6850d914bc5f4
 package	lg/scripts/cy_vaccal.py	lg	/home/lg_csi/ml_lab/scripts/cy_vaccal.py	15136	86728420a62b00bb6b871986433686c96755d0e5da3dbeffd88648db8e91c3ba
-package	lg/scripts/cy_vaccal_demo.py	lg	/home/lg_csi/ml_lab/scripts/cy_vaccal_demo.py	6910	41b62336efcb686d849b01e421c4b79dce75b48ff6965065f39021f3f4331ce4
-package	lg/scripts/cy_vaccal_dual.py	lg	/home/lg_csi/ml_lab/scripts/cy_vaccal_dual.py	4024	40cee64f979eef817c6af0fe025a0946290ac3bcf015dca7f2e7dbf650007e6d
-package	lg/scripts/cy_vaccal_inst.py	lg	/home/lg_csi/ml_lab/scripts/cy_vaccal_inst.py	9006	1eab90d3450c2f10d7c88172ca498b7f4ec1f443ff21189989fe7c49b1e251af
-package	lg/scripts/cy_vaccal_inst_pool.py	lg	/home/lg_csi/ml_lab/scripts/cy_vaccal_inst_pool.py	3888	986e7f9df6edbe5f8806e146db90669c7262feeab90f30d6975ba3abdea56050
-package	lg/scripts/cy_vaccal_scn.py	lg	/home/lg_csi/ml_lab/scripts/cy_vaccal_scn.py	6127	7218e1b7ac45783a50e1cf54135e442b2f7d41fa7bffbcb19f3df76cde42177a
 package	lg/scripts/lgg_gru_overfit.py	lg	/home/lg_csi/ml_lab/scripts/lgg_gru_overfit.py	10254	35cdf79659394de4f74f2851a912499deb049e7f1c1af9b4ef35ca679587b647
 package	lg/scripts/lgg_scn_ab.py	lg	/home/lg_csi/ml_lab/scripts/lgg_scn_ab.py	7788	7ed1365f0bbb69418dcfe243d9647c12ca1b3142de27bdb139cfaf45c3cf7053
-package	lg/scripts/poc_fast.py	lg	/home/lg_csi/ml_lab/scripts/poc_fast.py	3462	7348a81bfdf18f8baf261839bbb0bd5847bbfef40dd3d8a9d3bd456d2f225068
-package	lg/scripts/run_dlag_board.sh	lg	/home/lg_csi/ml_lab/scripts/run_dlag_board.sh	1585	a23a9c7bed473f6eb77b2c3f17da2ad1b37d1a50d8bb137b0f5a6dffaf503aaa
 package	lg/tmp/cy_calib4.py	lg	/tmp/cy_calib4.py	3933	89a66dec2492e67ef9433120a719df538616f42c27356205d4567d3a3b007168
 package	lg/tmp/cy_calib41_fam.py	lg	/tmp/cy_calib41_fam.py	3541	8b96efa4418544214544b6e132baff776b5aeb18b3a909f6f48a585c7b75f664
 package	lg/tmp/cy_calib41_seg.py	lg	/tmp/cy_calib41_seg.py	1408	5ec6c8b5cc39a40e46e92a01efe8ea8aaa5e546b6d75d38d8eb9726022874148
@@ -58,55 +36,18 @@ package	lg/tmp/cy_curve_eval.py	lg	/tmp/cy_curve_eval.py	6556	cdc6b947ce22571ea7
 package	lg/tmp/cy_zgru.py	lg	/tmp/cy_zgru.py	3867	0ccd057e6d5e1de1d35f8e7dfca970786301a93b35db48ab17f6448d565a65cb
 package	lg/tmp/cy_znorm.py	lg	/tmp/cy_znorm.py	6252	17973a55e1f4ab98f16bee6f33813e50d6377efe3012cf7fedd9251f27687eb3
 package	lg/tmp/cy_ztune.py	lg	/tmp/cy_ztune.py	5589	95a139ff6a864eac10c360c5099e580c10e52cf08090e333b0b417f85f31ddad
-package	lg/results/ablation_deck.csv	lg	/home/lg_csi/ml_lab/data/env2data13/embed/ablation_deck.csv	7023	8e86fe27c56ae8bb696ea747b7eeee6568f4cbf4e8db4c0a66f15f7b8aabcf87
-package	lg/results/ablation_deck.out	lg	/home/lg_csi/ml_lab/data/env2data13/embed/ablation_deck.out	21855	c397f210e0409ef13fa56191e5e3bbc4d925f6a324cc1936e29ea61fdbdb576f
-package	lg/results/ablation_deck_table.csv	lg	/home/lg_csi/ml_lab/data/env2data13/embed/ablation_deck_table.csv	6073	0b2e4684fc430784624fdd7fd43deb8fcd70f3f72651a7bf016b9d1bbef88621
-package	lg/results/all12_30_seq13pw.out	lg	/home/lg_csi/ml_lab/data/env2data13/all12_30_seq13pw.out	1008	6656f6d44ea6336923b7a6a2fd096673cc8df60780581819266173c30a5f3ca1
 package	lg/results/all12_seq13pw.out	lg	/home/lg_csi/ml_lab/data/env2data13/all12_seq13pw.out	326	f85a4a161a014c8273b24f56ffb2343da8951f41ea8697939402bd93bfc4a2ee
-package	lg/results/cy_demo30_all.out	lg	/home/lg_csi/ml_lab/data/demo1123/cy_demo30_all.out	242	ccc238291f5b2c284a0e7ca20c700f3722fd44e0f1705bd507d37b67a64d37f3
-package	lg/results/cy_dlag_board_timing.json	lg	/home/lg_csi/ml_lab/data/cy_dlag_board_timing.json	4520	25f55a51532f5101f6b62f217ae89f633a8d6b23d35b16e8b66c3c42c577e0b5
-package	lg/results/cy_dlag_board_timing.log	lg	/home/lg_csi/ml_lab/data/cy_dlag_board_timing.log	989	3c856c54989ec4199e7c53b2867f8f5baa3a965816e6449e46f4122339305ff6
-package	lg/results/cy_phys30_board_timing.log	lg	/home/lg_csi/ml_lab/data/cy_phys30_board_timing.log	2425	4921a6540eb0a2619e451d33d7c7196302ed721c7d062edd667001a06bbdf87d
-package	lg/results/day2_gt_plan.csv	lg	/home/lg_csi/ml_lab/data/env2data13/day2_gt_plan.csv	547	fb492cf31b5427f52662a10a768cf9ee8a7e14b1b290a67c3d864d58193bb155
-package	lg/results/deck_newcal_inst.log	lg	/home/lg_csi/ml_lab/data/env2data13/embed/deck_newcal_inst.log	1372	e42eca5ed0c30e0b0682f554f5ded2e821ac06f60f276aff1444f6c421207790
-package	lg/results/deck_newcal_pool_rows.csv	lg	/home/lg_csi/ml_lab/data/env2data13/embed/deck_newcal_pool_rows.csv	179137	116afbcd1a28c7a039a6798e143912267c56dc1ddba340dc3a1827d797b4183f
 package	lg/results/e2e_loeo_sbo.B.lfhftl.st16.att.noaug.xt.csv	lg	/home/lg_csi/ml_lab/data/env2data13/e2e_loeo_sbo.B.lfhftl.st16.att.noaug.xt.csv	45275	3e18d752241e19a8b7411b34516a75b8aa2b97e389107dce3fe0312abb115349
 package	lg/results/loeo_testsets.csv	lg	/home/lg_csi/ml_lab/data/env2data13/loeo_testsets.csv	33901	b6a7d455c4550fafd4c37b84658e7ffd81cf3b81073aaaa84df8bbcd226dfb9a
-package	lg/results/pick.csv	lg	/home/lg_csi/ml_lab/data/env2data13/pick.csv	9126	f66a05fa53e4f757ed133d08e8ef8e4b0ed8fe95b264f7043f68d5c90ef305df
-package	lg/results/scn5s30_seed.out	lg	/home/lg_csi/ml_lab/data/env2data13/scn5s30_seed.out	420	b2b6beccaa81c0764e70951b22ffe30ace604fc0476b78f6da6dec65f790e6e0
 package	lg/results/scn5s30_seed_A.csv	lg	/home/lg_csi/ml_lab/data/env2data13/scn5s30_seed_A.csv	33355	930196ad3105a1a7ff4088abb5b2402a4e395b378c78f8d1b9da2dadcf23e358
 package	lg/results/scn5s30_seed_B.csv	lg	/home/lg_csi/ml_lab/data/env2data13/scn5s30_seed_B.csv	13511	9881ddd318dc4567889b4900e17207397b79c8e9abaadac68f118826d0b74d18
 package	lg/results/scn5s30_seed_C.csv	lg	/home/lg_csi/ml_lab/data/env2data13/scn5s30_seed_C.csv	146335	7d35b0dc3fc9ea4893b1d38ba5b9854971dcce6e3e20122bc91e39049805c8f0
 package	lg/results/scn5s30_seed_D.csv	lg	/home/lg_csi/ml_lab/data/env2data13/scn5s30_seed_D.csv	70839	bfabf2e8ccc4fabe1dfddd85abc51dc423335d2b6809f691cdb22d0979e4a2bd
-package	lg/results/scn5s_seed.out	lg	/home/lg_csi/ml_lab/data/env2data13/scn5s_seed.out	172	ab891bb66f24d6ef26cc35d6b3ebea54875d9df7e5692b2bb1be57c9a7113e32
-package	lg/results/scn5s_seed_A.csv	lg	/home/lg_csi/ml_lab/data/env2data13/scn5s_seed_A.csv	55025	8ec1bb13539a50aa453c276a93932cd6b7fc8283340a71f2f638148a320631da
-package	lg/results/scn5s_seed_B.csv	lg	/home/lg_csi/ml_lab/data/env2data13/scn5s_seed_B.csv	21666	f8f43b4644825d646c4017e983e386b14075aba694fd08882704e34a08e14ff9
-package	lg/results/scn5s_seed_C.csv	lg	/home/lg_csi/ml_lab/data/env2data13/scn5s_seed_C.csv	241757	edc13599aa42e7a40b25758ef67b462034128a8e3a8a954e8fdf9afadc74f651
-package	lg/results/vaccal_inst.out	lg	/home/lg_csi/ml_lab/data/env2data13/vaccal_inst.out	10392	a591d35ece80597b14c7db401d8fd8ac430b1768737655e7c7c2e6aba659bcee
-package	laptop/newcal/bylabel_newcal.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/newcal/bylabel_newcal.py	4982	6f4eaf39d9abc971606d482a205c8ba76b735c7db29b0909d80575b2f51cdef6
-package	laptop/newcal/deck_diff_fin.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/newcal/deck_diff_fin.py	4852	a7a2c54b89cd65b85ee71c0a038b57ab3df7dd897453183767f147fb81d7ae5a
 package	laptop/newcal/fig_p9_calib_new.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/newcal/fig_p9_calib_new.py	4870	402b5dd41113d86980f155caff16f2664f0e753a5d959327fd818e99a9c96246
-package	laptop/newcal/gen_batch1.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/newcal/gen_batch1.py	11573	9739a49e8617457e298fde3ee76285eb985d6874bff84d2842b1cfd63a2610c9
-package	laptop/newcal/gen_batch2.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/newcal/gen_batch2.py	7719	5c7134919d1ac418b8a99a05e3aa71e886f7ee62c0883e9c45802aa75c8a5047
-package	laptop/newcal/gen_batch3.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/newcal/gen_batch3.py	3731	2a2d7d03407bc144281acdb7cade6938433377bfc94280d7a655c45e12d42814
-package	laptop/newcal/gen_batch5.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/newcal/gen_batch5.py	6534	2887c37dbdc97f888ddabc0063328e1882704a61d951a7ac701ad19649bedec7
-package	laptop/newcal/gen_gt.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/newcal/gen_gt.py	8758	f59e58c5fb74bbae1c2876f7021b40334db0778eee083685408e6cba0fb2c8e1
-package	laptop/newcal/gen_gt2.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/newcal/gen_gt2.py	2122	0833c8ea7941cd94effc8fcd647bc7c3f314fbdbc04bd05e4cf58aacc9e6568a
-package	laptop/newcal/gen_sync.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/newcal/gen_sync.py	8898	b8b8070917b6b66245c91794246056ad4b470d1d2c4bcdf71b379e8ea43f6bad
-package	laptop/newcal/review_deck.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/newcal/review_deck.py	4278	eccec0dc97e7043a386934607b3d668879d2a48753c4fe98ffaa39377efcdd21
 package	laptop/newcal/tfm_pipeline_fig_v6.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/newcal/tfm_pipeline_fig_v6.py	7284	552d82a3f0d1d7946bebdc435c10899d9b9dd0395745a96efa4d9cef9dba369f
-package	laptop/opt/bench_2core.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/6f17e5fa-6cdc-40d3-a6b5-96367c0714c5/scratchpad/opt/bench_2core.py	4669	287cb087a6e43f890c7a99db5d5e3be358cc8310f5142de22ccfe66763213b45
-package	laptop/opt/bench_fast.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/6f17e5fa-6cdc-40d3-a6b5-96367c0714c5/scratchpad/opt/bench_fast.py	2135	75f2639639020822651cd0a1b9a60e14357d250380cdb0b5288a8d85a4ab2600
-package	laptop/opt/bench_final_1core.json	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/6f17e5fa-6cdc-40d3-a6b5-96367c0714c5/scratchpad/opt/bench_final_1core.json	11258	9a469bad6b6470bb2d96563eeb1ced8fce4009ca07bad8d3d260f338345f3f61
-package	laptop/opt/board_2core.txt	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/6f17e5fa-6cdc-40d3-a6b5-96367c0714c5/scratchpad/opt/board_2core.txt	1049	6333e6de4bbe9a4563fa2bdad99a33dd022e5aa757e508921d3832c79a19abef
-package	laptop/opt/board_final_1core.txt	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/6f17e5fa-6cdc-40d3-a6b5-96367c0714c5/scratchpad/opt/board_final_1core.txt	1542	c3718b639591d4319f01fefc218b8aa7e4789456bbc93411d36d760d6e497de1
-package	laptop/opt/board_final_2proc.txt	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/6f17e5fa-6cdc-40d3-a6b5-96367c0714c5/scratchpad/opt/board_final_2proc.txt	1049	435dd26ab745334b20dbef0a745ff55d41dec4eb8b571a284035c4fb96cb88c1
-package	laptop/opt/caps8.txt	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/6f17e5fa-6cdc-40d3-a6b5-96367c0714c5/scratchpad/opt/caps8.txt	488	9346322f7084e9d07b26dc8cf8539de90bdc5ca60a7a40b35b549c5be4390734
-package	laptop/opt/run_board.sh	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/6f17e5fa-6cdc-40d3-a6b5-96367c0714c5/scratchpad/opt/run_board.sh	1135	0292d7c5548d31610cc5b0d65abd37f9f7336fa9f6cb35f217457a84e11e9351
 package	laptop/poc/extra_stems.txt	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/6f17e5fa-6cdc-40d3-a6b5-96367c0714c5/scratchpad/poc/extra_stems.txt	5632	d7f412479750ca67de16b67a2ee1f11f2bcc248e63ab736f510b26ad9a4f72ea
 package	laptop/poc/extra_tstar80.jsonl	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/6f17e5fa-6cdc-40d3-a6b5-96367c0714c5/scratchpad/poc/extra_tstar80.jsonl	47020	1d5699a7e592585f98cf2fdfbe03471550b045b93c6871cff8967c97ec87368b
 package	laptop/poc/poc_loeo_table.csv	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/6f17e5fa-6cdc-40d3-a6b5-96367c0714c5/scratchpad/poc/poc_loeo_table.csv	899	249e18a5bf760e2986effc90ba67a973b98e29e9840191ad2e88d362be980611
-package	laptop/poc/poc_tstar.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/6f17e5fa-6cdc-40d3-a6b5-96367c0714c5/scratchpad/poc/poc_tstar.py	3351	9fae776e8f2c5a23ed13827739646d537b65fa1fe41f53edeacf37c64f225c30
 package	laptop/poc/poc_tstar80.jsonl	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/6f17e5fa-6cdc-40d3-a6b5-96367c0714c5/scratchpad/poc/poc_tstar80.jsonl	119882	7d3fbfc0b21d908efbd9aa252e175794b37574907e1f66640b71d8e32acb36d4
 package	laptop/poc/poc_tstar80.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/6f17e5fa-6cdc-40d3-a6b5-96367c0714c5/scratchpad/poc/poc_tstar80.py	3570	13c28f8a5c5bcaf3325402b704b4845410e9437d4785553a8f117c86ce736686
 package	laptop/poc/ref_paths.txt	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/6f17e5fa-6cdc-40d3-a6b5-96367c0714c5/scratchpad/poc/ref_paths.txt	1220	3ea37796400223241e272d7c60a12baeb898b0733a3a0d2364f6873df64257dd
@@ -115,12 +56,8 @@ package	laptop/poc/score_loeo.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-par
 package	laptop/poc/stems.txt	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/6f17e5fa-6cdc-40d3-a6b5-96367c0714c5/scratchpad/poc/stems.txt	14480	aff9b508082b5a936566ccb511484b211e2dfc74c388661f615d99385f5bc3e4
 package	laptop/poc/train_rows.csv	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/6f17e5fa-6cdc-40d3-a6b5-96367c0714c5/scratchpad/poc/train_rows.csv	33771	f76fdede28ddeb984d1d4b1f4e184fe207f5c617379c5ffeade88e97ebd28e88
 package	laptop/poc/train_rows.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/6f17e5fa-6cdc-40d3-a6b5-96367c0714c5/scratchpad/poc/train_rows.py	983	026e75d41b450151345222df42e52fd8038b15c4c1ebf95418d945fbcda26aa5
-package	laptop/rtp/all_replay.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp/all_replay.py	4112	f49aeafcc43c1573c4b33d89da20eb33a608d25e77817716ae779bcc417326cd
 package	laptop/rtp/all_replay2.csv	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp/all_replay2.csv	132291	2ec6b6ddb13fa7e8373488d720b928900249d9afc5bc7d8053702b8993319719
-package	laptop/rtp/all_replay2.log	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp/all_replay2.log	499	c1cda942fc0549a112361b9693035c5092152a753555b342b1092e783f1cce12
 package	laptop/rtp/cy_demo30_all.csv	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp/cy_demo30_all.csv	7554	a277857aee3afb7d696f5c025d91ce1a65bbd5190f4c66cf3ea0ab083536ecf3
-package	laptop/rtp/demo_replay_s3.csv	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp/demo_replay_s3.csv	5595	faa24268dedc388862d2739e1b83ab78f43ece186a4da2c8a6215b86f6e465b1
-package	laptop/rtp/demo_replay_s3.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp/demo_replay_s3.py	2662	be3259a0ac3bd40082bae23107f1b7d32c1434e0728c2ce987d89034d578f4ca
 package	laptop/rtp/e2e5s_A.csv	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp/e2e5s_A.csv	13564	648b8cc1d0a39cf840258b7cb84fa4567082139ab8442af6af384e08e1310b9a
 package	laptop/rtp/e2e5s_B.csv	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp/e2e5s_B.csv	5156	bd12c7055f05264b4be84a7f0ec488a5caf9b6b9bd538507c92cf9e0b2ba6b72
 package	laptop/rtp/e2e5s_C.csv	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp/e2e5s_C.csv	61326	25a63866ee15bd6288df0d05e447a322b80daf0158d038783561b08531d28830
@@ -129,7 +66,6 @@ package	laptop/rtp/e2e5s_xt_A.csv	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-pa
 package	laptop/rtp/e2e5s_xt_B.csv	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp/e2e5s_xt_B.csv	5148	489d8423ea2a184137207a021b5d5db68b8e2cfb94bef14723fb62b1610b98d1
 package	laptop/rtp/e2e5s_xt_C.csv	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp/e2e5s_xt_C.csv	61189	51b0e5b2fc3dca2a40041e9bfddb49b68c80f591a654486c91f237f047f5186c
 package	laptop/rtp/e2e5s_xt_D.csv	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp/e2e5s_xt_D.csv	28372	9abcea66689b0e290c549d63c0322701c688bbcfe9a1c83334b90ae611041b03
-package	laptop/rtp/e2e_5s.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp/e2e_5s.py	5675	020dcdb4f4d578cd8eaad9f42fb4bce513c325c94fbd0e1d8281245df45f4d69
 package	laptop/rtp/e2e_5s_xt.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp/e2e_5s_xt.py	6192	ee745b46c6d0e9f7bdd875bb2cebf3231ebba4472ad870c72a71d8bb61010d6d
 package	laptop/rtp/poc_demo_t21_80.json	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp/poc_demo_t21_80.json	69030	e95d05a37e18a3fcb8b4b0f5969fe327c4a9a2ea189f578c869300b02f163158
 package	laptop/rtp/poc_demo_t37_80.json	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp/poc_demo_t37_80.json	225	429eef1023a655a2b3e5073e7850b4564ed185d2a8f3fcd5a193063c828cd668
@@ -137,7 +73,6 @@ package	laptop/rtp/poc_off.json	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-pars
 package	laptop/rtp/poc_replay80.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp/poc_replay80.py	1158	fdafce885e880c67220c388348e1481ba653bb210f7ad52f4d0c3b6cc793dcc1
 package	laptop/rtp/poc_stat_series.csv.gz	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp/poc_stat_series.csv	405191	1e43aefe2575bb6deae2aca3dd56bdb6237394f6881bf879a3e4b397198cd43c
 package	laptop/rtp/poc_stat_series.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp/poc_stat_series.py	1904	9d4858fc65f9eba38d3e69a344285e342abdfb8e6d8acc663a6c212481c58fd1
-package	laptop/rtp/poc_thr80_env12.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp/poc_thr80_env12.py	1904	55c4422e84b5e958f7f4ecc678882358c6bfca1c6b7334fb8ce9be8f58fde242
 package	laptop/rtp/scn5s30_A.csv	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp/scn5s30_A.csv	10326	fc75ddd93a46f275f100c72f5d95f2be9c7c6b485fc94052efe5e769888f46de
 package	laptop/rtp/scn5s30_B.csv	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp/scn5s30_B.csv	3965	7c6d1a800502de0bd45ef22e6c7cfbd200c2ab95dac5cee24fc99f1614353c74
 package	laptop/rtp/scn5s30_C.csv	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp/scn5s30_C.csv	45959	f11eb780d907b45320810fd63a1fea80e9efa966830eb81652ff474750e84073
@@ -145,10 +80,7 @@ package	laptop/rtp/scn5s30_D.csv	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-par
 package	laptop/rtp/scn5s_A.csv	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp/scn5s_A.csv	13860	779b655faed79aa3a9418b65f811757f0b59c56e4bbb1fb8bedd85e6b6ae90e1
 package	laptop/rtp/scn5s_B.csv	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp/scn5s_B.csv	5264	93218937e4891bd6b115f46db17d187b9759f25a59e3754a50a8cca4a08b47fd
 package	laptop/rtp/scn5s_C.csv	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp/scn5s_C.csv	61757	5f0078a6c30db1deb756ee133d0f0527bf5df979b717f5a42ad1cc107c336dd0
-package	laptop/rtp/score5s.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp/score5s.py (paths edited 2026-12-01)	2944	e2ebd9a6016bdc89c6241aa4b330ce13d8948200b290d4d82b6916e5d404d175
-package	laptop/rtp/seed_replay.csv	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp/seed_replay.csv	153650	1110021aaf7980f7db9f7d92331cc30305acca755b10e7f029a2534e1d4b56e0
-package	laptop/rtp/seed_replay.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp/seed_replay.py	1646	37b43975824acdf4aa5d47b8871fc9f3916480fe840ffcb6ff42af5ce105bb3b
-package	laptop/rtp/seed_score.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp/seed_score.py	3838	5c905cbfbbd7f7e590343817d049a29f71ea8ee0b7ebf0fdb84a56821f96d767
+package	laptop/rtp/score5s.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp/score5s.py (paths edited 2026-12-01)	3174	b4676d8f09e964e98b7f85837c7d9c56b0a8080d33e55b838c834ed6c6c13317
 package	laptop/rtp/status_1546.json.gz	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp/status_1546.json	152236	88cb1564a7b5db212a8cc792bd6ddb7ac9bb29b96f746c9b93e81b7d412cd398
 package	laptop/lp5/ml_heads_keys.csv	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/lp5/ml_heads_keys.csv	44533	4b804ea9a11ff18e8893e01d770746203e466cfdae2d7ef1e0802dc5483bfc8d
 package	laptop/lp5/p18_counts.csv	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/lp5/p18_counts.csv	717	5e84ec0c5fefbb98b332ccc31a501fe86aa7a381b953b366596573a14a7f3c00
@@ -156,9 +88,7 @@ package	laptop/lp5/p18_counts.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-par
 package	laptop/lp5/p36_counts.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/lp5/p36_counts.py	3672	7478782678f5f995bc40fef4c862f60e5075b244eb3cfe1de22ec3bc5f205d1d
 package	laptop/prov/p18_wrap.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/6f17e5fa-6cdc-40d3-a6b5-96367c0714c5/scratchpad/prov/p18_wrap.py (paths edited 2026-12-01)	795	369b747902d265e55b49f6892a17b7157642ca5d343a9f0f3f662389ef01ee7e
 package	laptop/prov/poc13.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/6f17e5fa-6cdc-40d3-a6b5-96367c0714c5/scratchpad/prov/poc13.py (paths edited 2026-12-01)	2339	e4b3d0c7e95ecff660bc78ed555a8a745af7761c6aebe0ae92def695373ac2cb
-package	laptop/prov/poc_demo_segments.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/6f17e5fa-6cdc-40d3-a6b5-96367c0714c5/scratchpad/prov/poc_demo_segments.py (paths edited 2026-12-01)	2129	aa85a9266bf4841e8457fd435cb73f36a8a4f52365c57503c5abdc1cfd226a2f
-package	laptop/prov/review_wrap.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/6f17e5fa-6cdc-40d3-a6b5-96367c0714c5/scratchpad/prov/review_wrap.py	513	b4e3f556a4bb58694094ede451e7f80ae67347183fc86553102f31c81ca7a9e4
-package	laptop/prov/s30.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/6f17e5fa-6cdc-40d3-a6b5-96367c0714c5/scratchpad/prov/s30.py	664	9f74822811135b121127f73f9bb51e685e2cd38be483db673eb264c48f2d367b
+package	laptop/prov/poc_demo_segments.py	laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/6f17e5fa-6cdc-40d3-a6b5-96367c0714c5/scratchpad/prov/poc_demo_segments.py (paths edited 2026-12-01)	2123	145b372d436e23a0082381f4dd376702859158d39b0ffb10c4500326e3518b18
 external		lg	/home/lg_csi/ml_lab/data/final_deck_20261128/lg_tmp/cy_brsep.pkl	111516	86ba6c54b2faa24d5df2e6dfa96350f0b435a5f05029e90488b12e930d8f1eb2
 external		lg	/home/lg_csi/ml_lab/data/final_deck_20261128/lg_tmp/cy_curve.pkl	4143639	b3837b173fb56554edd40634c5b6266527f0c179922dd56aae6c07e843cb3eec
 external		lg	/home/lg_csi/ml_lab/data/cy_short_phys_std_60.pkl	4888278	7e600bdd5ad9217e44dddcd79e9f2d8896ff7462d7eaaf6c8d15e2c1848b38be
@@ -171,16 +101,10 @@ external		lg	/home/lg_csi/ml_lab/data/lgg_scnA_41.csv	35620	6a38a66cb3e25c197712
 external		lg	/home/lg_csi/ml_lab/data/challengers/repo/experiments/challengers/manifests/frozen/rows.csv	325353	4045071386b8518adbc99847440529f8f303e7b4064dff8c98f4bcbbddb43722
 external		lg	/home/lg_csi/ml_lab/data/env2data13/loeo_seq13pw.pkl	60770	584c00aa8d797d0c4132ddc2869b6170abae1bd39cb576cb4c86123a1f425140
 external		lg	/home/lg_csi/ml_lab/data/env2data13/lowp5_seq13pw.pkl	60628805	caeb2fdfebc977d9f83cc663488e355c0f126c0f8446a28305a4fbebdde80d00
-external		lg	/home/lg_csi/ml_lab/data/env2data13/day2_all_replay2_X.npz	8728138	272c6e41e9fe046c65b9d2c386b308343d263d92fa52861c9289ed2ad46c2e22
-external		lg	/home/lg_csi/ml_lab/data/env2data13/day2_install_reference.npz	38394	902def802fdcb069bd71b11d70335416b46fea9a0298570860db0cb7dde743d7
 external		lg	/home/lg_csi/ml_lab/data/env2data13/embed/ablation_deck.pkl	10238109	07aff97fff857cc1d5e79e4d7f8c6f8a44d4fac15ccf8fccbca3a31e62e6ed63
 external		lg	/home/lg_csi/ml_lab/data/env2data13/embed/ablation_deck_rows.csv.gz	2309172	4cd73af1b23fe2f30c1c0c641cb07b07fadbbe3525aee559b879be6650ddc5bb
-external		lg	/home/lg_csi/ml_lab/data/env2data13/vaccal_dual.pkl	634697	d810c9c9fed0339219ab314d499ffdec682f9d44975c7042ce67e7ea974d0f1a
-external		lg	/home/lg_csi/ml_lab/data/env2data13/vaccal_demo_nets.pkl	305017	43b9734004e09b470c899b69534a07482fee5670fa52ad09c26821bbdfe695de
-external		lg	/home/lg_csi/ml_lab/data/cy_phys30_board_timing.json	345502	6a3533de0c67030a04eae4bf5ec41cd39144d659825f0beb5d64cd381d69ad23
 external		lg	/home/lg_csi/ml_lab/data/demo1123/reference.npz	38394	902def802fdcb069bd71b11d70335416b46fea9a0298570860db0cb7dde743d7
 external		laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp/e2e_xt_bundle/scnC__s0.npz	965034	c02faf0d1b049059b2536f2fe6e1c446e4abe1adafd02fabfec7315735c441e4
 external		laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp/e2e_xt_bundle/scnC__s1.npz	965034	14c1fb1c7bbd9b13d8fe44a5483bf29b8ac2c5470af6ee754f1b48236a0f6069
 external		laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp/e2e_xt_bundle/scnC__s2.npz	965034	51ae910466a6a15ac37d468e7d8d3d0b466b80ba6dfbbb77dfbfa813f596849b
 external		laptop	/home/cyphy/.cache/csi-realtime/reference.npz	38394	902def802fdcb069bd71b11d70335416b46fea9a0298570860db0cb7dde743d7
-external		laptop	/tmp/claude-1000/-home-cyphy-feitcsi-parser-wt-ml/fa963124-939d-4e6f-93f8-1515da3c59dc/scratchpad/rtp/all_replay2_X.npz	8728138	272c6e41e9fe046c65b9d2c386b308343d263d92fa52861c9289ed2ad46c2e22

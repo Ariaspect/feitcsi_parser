@@ -8,105 +8,109 @@ web
 
 ## Users
 
-WiFi sensing researchers running experiments with Intel AX200/AX210 NIC
-captures. They analyze CSI data for gesture recognition, breathing
-detection, presence sensing, and similar tasks. Their job: inspect signal
-quality, compare antennas, validate MIMO behavior, and confirm data is
-usable before feeding it into training pipelines or sensing algorithms.
+The team handing over and taking over a Wi-Fi CSI presence detector built
+for an LG TV board (O26, MediaTek MT7921). They record captures on the board
+with webcam labels, check the CSI and the model's channels on a capture, and
+watch the board's live presence judgments while people enter and leave the
+room. Their job: confirm a capture is usable, see why the model judged a
+window the way it did, and check the deployed model in a real room.
 
-Secondary: students and hobbyists learning CSI-based sensing who need clear
-visualization to build intuition about subcarriers, phase wrapping, and
-inter-antenna ratios.
+Secondary: readers of the final report who want to see the signals the model
+reads (the CSI ratio, its Doppler, the breathing and machine channels).
 
 ## Product Purpose
 
-A realtime heatmap viewer for FeitCSI `.dat` captures that opens any file
-at the same speed regardless of size. The researcher inspects amplitude,
-phase, and CSI ratio (rx1/rx0) across four linked heatmaps, filters by
-MIMO mode and source MAC, and watches live captures grow — all without
-re-reading the file on every refresh.
+A web app over the presence project: the CSI of any capture as linked
+heatmaps and Doppler spectrograms, the final model (`seq13pw`, a small
+Transformer on 13 per-second channels) on one 61-s window of a capture, the
+capture controls that record on the board, and the board's always-on stream
+judged every 5 s.
 
-Success: a researcher opens a 200MB capture, zooms into a 2-second window
-in under 500ms, confirms the 2x2 frames are where expected, checks the CSI
-ratio phase for breathing-like periodicity, and moves on to their
-pipeline. The tool is a checkpoint, not a destination.
+Success: an operator starts a batch of captures at the board, opens one,
+sees the person in the camera strip and the ratio panels, opens the Physics
+tab to read the channels and the verdict for that minute, and on the
+Realtime tab sees the judgment change after the room empties.
 
 ## Positioning
 
-Bounded-cost exploration. CSIKit's own viewer re-reads and re-decodes the
-entire capture on every refresh, so polling a growing 200MB file falls
-behind. This tool indexes frames structurally (header scan only, no
-payload decode), decodes in vectorised batches, caches decoded blocks in
-an LRU, and never returns more cells than the plot has pixels. A 211MB
-capture and a 1MB one open at the same speed.
+Bounded-cost exploration plus the deployed model's own view. Captures are
+indexed structurally (header scan only), decoded in vectorised batches,
+cached in an LRU, and never returned with more cells than the plot has
+pixels, so a 211 MB capture and a 1 MB one open at the same speed. The
+Physics and Realtime tabs run the same code as the board, so what the page
+shows is what the board decides.
 
 ## Operating Context
 
-- Captures are FeitCSI `.dat` files: 272-byte header + csi_length payload,
-  self-delimiting, frames appended as the NIC writes them.
-- Backend runs locally on the researcher's machine (FastAPI, port 8000).
-- Frontend runs locally (Vite dev on 5173, or built into backend's static
-  serve on 8000).
-- Captures directory is gitignored — files are large and
-  environment-specific. Default path: `captures/capture.dat`.
-- Real captures have 2-7 source MACs and interleaved 2x1/2x2 MIMO modes.
-- The researcher may be watching a live capture grow (realtime mode) or
-  exploring a finished one (paused/zoomed).
+- Captures are MediaTek `.bin` from the board (self-delimiting TLV records,
+  ~42 Hz of CSI at the 0.02 s stimulus, 80 MHz, the ratio of the AP's two
+  transmit chains), with `_meta.json`, `_cv.json` and `_frames.tar`
+  sidecars. FeitCSI `.dat` (Intel AX200/AX210) captures still open in the
+  Channel and Doppler tabs.
+- The capture laptop is wired to the board and serves the app on `:8002`
+  (`scripts/csi-web.service`); the collection host `lg` serves it on `:8000`
+  and forwards the capture and realtime calls to the laptop through a
+  reverse tunnel.
+- Captures directory is gitignored — files are large and environment-specific.
+- The operator may be watching a live capture grow or exploring a finished one.
 
 ## Capabilities and Constraints
 
-- Parses `.dat` via CSIKit's `FeitCSIBeamformReader` for header fields,
-  pilot interpolation, and RSSI scaling. Does not fork CSIKit — wraps it.
-- Four metrics: amplitude (dBm), phase (rad), CSI ratio amplitude (dB),
-  CSI ratio phase (rad). Ratio = rx1/rx0 complex division, same tx0.
-- Frames with only 1 rx antenna get NaN for ratio (transparent in plot).
-- MIMO filter (all / 2x1 / 2x2) and source MAC filter narrow the visible
-  data. Filtered-out frames leave NaN holes, not filled from neighbors.
-- Tile API: pre-aggregated display-resolution grids. At most 8192 frames
-  decoded per request. Stride-sampled ranges marked `X-Tile-Exact: 0`.
-- Block decode cache: 4096-frame blocks, 256MB LRU, keyed by file size
-  (truncated/rewritten files cannot serve stale blocks).
-- Subcarriers arrive centred (index 0 = lowest, N//2 = DC). fftshift must
-  NOT be applied — it splits the contiguous spectrum.
-- Linked time axis across all four heatmaps. Subcarrier zoom is per-plot.
-- Filter change resets view + color scale (CaptureId includes filter).
+- Channel tab: amplitude (dB, AGC-corrected on MediaTek), phase, CSI ratio
+  amplitude and phase (swap-corrected on request), time-unwrapped ratio
+  phase, and the ratio's impulse response, on one linked time axis, with the
+  webcam's person detections as a strip.
+- Doppler tab: complex-ratio (signed) and time-unwrapped-phase spectrograms,
+  window in seconds, dB on a fixed scale.
+- Physics tab: the final model's 13 channels raw and calibrated, the room's
+  reference, P and the verdict on one window; windows under 30 Hz flagged.
+- Realtime tab: a judgment every 5 s on the last 61 s of the board's
+  stream; an install reference from five empty minutes.
+- Capture controls in the toolbar: length, delay, count, start/stop,
+  preflight dots, scenario fields, operator ground truth, sync.
+- Tile API: pre-aggregated display-resolution grids on a fixed time
+  lattice. Stride-sampled ranges marked `X-Tile-Exact: 0`. Real dropouts
+  stay NaN. MIMO and source MAC filters leave NaN holes, not filled from
+  neighbours.
+- The model's runtime is numpy only (the board has no torch or scipy); the
+  server runs one uvicorn worker (per-process caches, capture job and stream).
 
 ## Brand Commitments
 
-- Product name: FeitCSI (from feitcsi.kuskosoft.com CSI format spec).
-- Hardware: Intel AX200/AX210 NIC.
-- No logo, no color palette, no voice constraints beyond the name.
+- Product name: none beyond the repository's (`feitcsi-parser`, historical).
+- Hardware: LG TV board O26 with MediaTek MT7921; Intel AX200/AX210 for the
+  older FeitCSI captures.
+- No logo, no color palette, no voice constraints.
 
 ## Evidence on Hand
 
-- `captures/capture.dat` — 2.4MB, 1101 frames, uniform 2x1, 2 source MACs.
-- `captures/0811_0812.dat` — 205MB, 92201 frames, interleaved 2x1/2x2
-  (971 2x2 frames, 420 geometry transitions), 7 source MACs.
-- `captures/0812_0856-.dat` — 141MB, 62976 frames, interleaved 2x1/2x2
-  (1153 2x2 frames, 160 transitions), 6 source MACs.
-- CSIKit library: `.venv/lib/python3.12/site-packages/CSIKit/`
-- FeitCSI format spec: https://feitcsi.kuskosoft.com/csi_format/
+- The dataset: one-minute captures in three rooms (작은 방 env1, 큰 방 env2,
+  가정집 env3 / env3-1) and the scenario recordings, labelled in `data/`
+  (see `data/README.md`); the raw captures are delivered separately.
+- The final model's results and the scripts behind them:
+  `experiments/final_window_swa_20261130/`.
+- MediaTek CSI format: `backend/mtk.py`; FeitCSI format spec:
+  https://feitcsi.kuskosoft.com/csi_format/
 
 ## Product Principles
 
-1. **Cost tracks the viewport, not the file.** A 200MB capture and a 1MB
-   one open at the same speed. Never re-decode what the user can't see.
+1. **Cost tracks the viewport, not the file.** Never re-decode what the user
+   can't see.
 
 2. **Live and explore are the same machinery.** The only difference is
    what triggers a refetch. A frozen view survives any number of polls;
    a live view slides forward preserving duration.
 
-3. **Four metrics, one time axis.** Amplitude, phase, and both CSI ratio
-   metrics are read against each other at one instant. Zooming one mirrors
-   the time window on all four.
+3. **One time axis.** The Channel panels and the camera strip read against
+   each other at one instant. Zooming one mirrors the time window on all.
 
 4. **Honest visualization.** Stride-sampled tiles are marked. Real
-   dropouts stay NaN. Filtered-out frames leave holes. Silence about
-   approximation is a lie.
+   dropouts stay NaN. Filtered-out frames leave holes. A window the model
+   was not trained for (under 30 Hz) is flagged, not judged silently.
 
-5. **Wrap CSIKit, don't fork it.** Header parsing, pilot interpolation,
-   and RSSI scaling come from upstream. Reproduce its arithmetic
-   vectorised across frames, but never diverge from its per-frame results.
+5. **The page runs the board's code.** The Physics and Realtime tabs call
+   the same functions the board runs, so a verdict on the page is the
+   verdict the board would give.
 
 ## Accessibility & Inclusion
 

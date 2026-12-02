@@ -99,7 +99,6 @@ from pathlib import Path
 
 import numpy as np
 
-from .index import _mimo_label
 
 MAGIC = 0xAC
 PREFIX_BYTES = 3  # magic(1) + length u16 LE; the length counts the body only
@@ -107,7 +106,6 @@ PREFIX_BYTES = 3  # magic(1) + length u16 LE; the length counts the body only
 TAG_VERSION = 0
 TAG_TIMESTAMP = 2
 TAG_RSSI = 3
-TAG_SNR = 4
 TAG_BANDWIDTH = 5
 TAG_SOURCE_MAC = 7
 TAG_CSI_REAL = 8
@@ -820,12 +818,6 @@ class MTKIndex:
         for m in self.source_macs:
             counts[m] = counts.get(m, 0) + 1
         return max(counts, key=lambda k: counts[k])
-
-    def mimo_labels(self) -> list[str]:
-        return [
-            _mimo_label(int(rx), int(tx))
-            for rx, tx in zip(self.num_rx_arr, self.num_tx_arr)
-        ]
 
     def filter_mask(
         self,

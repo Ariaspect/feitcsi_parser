@@ -1,9 +1,9 @@
 """Always-on capture + an e2e judgment every 5 s, on the board (user 2026-11-18: deploy the e2e model; the same form
-as the 15F streaming test, ``stream_run``).
+as the final model's, ``stream_run``).
 
     python3 -m backend.stream_run_e2e --out /var/csi/stream_e2e [--fold env2] [--cores 3] (--install 5 | --ref REF.npz)
 
-* ``/var/csi/csi_stream.sh`` streams CSI to this process; ``Spool`` (a copy of the 15F stream test's) copies it into
+* ``/var/csi/csi_stream.sh`` streams CSI to this process; ``Spool`` (a copy of ``stream_run``'s) copies it into
   segment files in ``--segs`` (tmpfs), byte-exact, for the laptop to pull; the oldest beyond ``--keep`` are deleted.
 * Each new frame is decoded once into ``stream_e2e.Ring``; every ``HOP_S`` the last 61 s is judged
   (``stream_e2e.window_input`` + ``Model.logit``) and one JSON line is appended to ``<out>/judgments.jsonl``:
@@ -86,6 +86,7 @@ class Spool:
 
 
 def main() -> int:
+    """Stream, judge every ``HOP_S`` and log until a signal or the stream ends (module docstring)."""
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--segs", type=Path, default=Path("/tmp/csi-stream"))

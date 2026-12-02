@@ -1,4 +1,5 @@
-"""FeitCSI .dat parser. Wraps CSIKit to return amplitude/phase per frame."""
+"""The reference reader of FeitCSI .dat captures: CSIKit's, frame by frame (amplitude / phase per frame). The tests
+check ``backend.batch``'s vectorised decode against it."""
 
 from __future__ import annotations
 

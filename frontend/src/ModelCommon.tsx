@@ -4,7 +4,7 @@ import type { ModelTruth } from "./api";
 // Pieces of the Physics tab: the verdict chip, the window stepper and the helpers its channel charts draw with.
 
 export const PERSON = "#2f6fed";
-export const NO_PERSON = "#6b7280";
+const NO_PERSON = "#6b7280";
 
 /** ‹ window k of n › for captures cut into several 60 s windows. */
 export function WindowNav({ windows, win, setWin }: { windows: [number, number][]; win: number; setWin: (w: number) => void }) {
@@ -47,8 +47,8 @@ export function finite(xs: (number | null)[]): number[] {
 
 const ok = (v: number | null | undefined): v is number => v != null && Number.isFinite(v);
 
-/** True when some value has no neighbour with a value -- drift (every 2 s) and bs_* (every 4 s) -- so a line that
- *  breaks at every gap would draw nothing. */
+/** True when some value has no neighbour with a value -- bs_w and bs_f, one value every 4 s -- so a line that breaks
+ *  at every gap would draw nothing. */
 export function sparse(xs: (number | null)[]): boolean {
   return xs.some((v, i) => ok(v) && !ok(xs[i - 1]) && !ok(xs[i + 1]));
 }

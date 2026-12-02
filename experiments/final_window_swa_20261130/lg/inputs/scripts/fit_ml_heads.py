@@ -1,4 +1,8 @@
-"""Fit the ML tab's human-presence and anomaly-presence models, and their leave-one-environment-out accuracy.
+"""(Deliverable copy, 2026-12-01: a training input, not a product script. The lg modules cy_proto.py and cy_curve_eval.py
+import it for META, NOT_INPUTS and ROOMS and read its output's "features" list (../data/ml_heads.json); lg/reproduce/setup.sh
+puts both in the work folder. backend/ml_heads.py, scripts/add_bs_columns.py and the ML tab named below are on main only.)
+
+Fit the ML tab's human-presence and anomaly-presence models, and their leave-one-environment-out accuracy.
 
 Input: ``data/ml_heads_train.csv`` -- 1,246 labelled one-minute windows, one row each, with every
 column the models read, computed by ``backend.classifier.item_values`` (the classifier tab's own code):
@@ -129,7 +133,7 @@ def scores(S: pd.DataFrame, target: str, pred: np.ndarray) -> dict:
         "n": int(len(y)), "correct": int(ok.sum()), "accuracy": pct(np.ones(len(y), bool), ok),
         "precision": round(100 * prec, 1) if prec is not None else None,
         "recall": round(100 * rec, 1) if rec is not None else None,
-        "f1": round(100 * 2 * prec * rec / (prec + rec), 1) if prec and rec else None,
+        "f1": (round(100 * 2 * prec * rec / (prec + rec), 1) if prec + rec else 0.0) if prec is not None and rec is not None else None,
     }
     obj = S.obj.to_numpy(int)
     hum = S.y.to_numpy(int)
@@ -166,7 +170,7 @@ def main() -> int:
     assert len(base) == 41 and len(f11) == 11 and set(BS) <= set(D.columns), (len(base), len(f11))
     cols = base + list(BS)                                   # every column either model reads, in this order
     head_cols = {"human": cols, "anomaly": base}
-    heads, table, check = {}, {}, []
+    heads, table, check, fitted = {}, {}, [], {}
     X = D[cols].to_numpy(float)
     for head, target in TARGETS.items():
         y = D[target].to_numpy(int)
@@ -175,7 +179,7 @@ def main() -> int:
         heads[head] = {}
         table[head] = {}
         for kind in ("lr", "mlp"):
-            m = fit(kind, Xh, y)
+            m = fitted[(head, kind)] = fit(kind, Xh, y)
             heads[head][kind] = export(kind, m)
             table[head][kind] = loeo(D, hc, target, kind)
             print(head, kind, "LOEO", {e: table[head][kind][e]["accuracy"] for e in ENVS},
@@ -195,11 +199,10 @@ def main() -> int:
     # a few rows with the fitted pipeline's own probabilities, so the numpy port can be checked
     for i in (0, 300, 700, 1000, 1200):
         row = {"key": D.key.iloc[i], "x": [None if not np.isfinite(v) else float(v) for v in X[i]], "p": {}}
-        for head, target in TARGETS.items():
-            y = D[target].to_numpy(int)
+        for head in TARGETS:
             Xh = D[head_cols[head]].to_numpy(float)
             for kind in ("lr", "mlp"):
-                row["p"][f"{head}_{kind}"] = float(fit(kind, Xh, y).predict_proba(Xh[i:i + 1])[0, 1])
+                row["p"][f"{head}_{kind}"] = float(fitted[(head, kind)].predict_proba(Xh[i:i + 1])[0, 1])
         check.append(row)
     out = {
         "fitted": date.today().isoformat(),

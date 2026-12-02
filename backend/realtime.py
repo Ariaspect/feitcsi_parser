@@ -1,20 +1,5 @@
-"""Real-time motion channel: a movement value every 0.25 s from an always-on CSI stream (the Realtime tab).
-
-The presence verdict sees the room for one minute in five. This watches it all the time, and says *movement* --
-never *person*: a robot or a rotating fan moves too.
-
-The signal is the self ratio (measured offline 2026-11-02 on 1,097 labelled minutes of 4 rooms at 43 Hz)::
-
-    x(g) = median over (g - W, g] of s_L  /  median over (g - W, g] of s_1
-    s_L(i) = median over subcarriers of |r_i - r_(i-L)| / (|r_i| + |r_(i-L)|)
-
-on the CSI ratio ``r`` (the AP's second transmit chain over its first, ``af8.load_ratio``), L = 0.5 s (s_1: one
-frame), W = 0.5 s, one value every 0.25 s, causal. Noise moves the ratio as much in one frame as in half a second,
-so an empty room reads about 1 in every room measured (all at one link state -- a noisy link is untested); a body
-moving moves the half-second step far more than the one-frame step. Measured at threshold 2.14 (set on the other
-rooms): 0.3 alarms/h on 3.4 h of empties; minutes that fire: big move 100 %, small 77 %, still person 28 %, static
-fan 26 %, rotating fan 100 %, robot 47 %; 7 of 8 natural entries found within -9.3 / +10.3 s of the camera.
-``RATE_TABLE`` holds the same measurement at lower frame rates (frames dropped from the 43 Hz recordings).
+"""The Realtime tab's stream: the board's CSI all the time, judged every 5 s by the final model
+(``backend.realtime_presence``: 13F on the last minute).
 
 Where the CSI comes from:
 
@@ -24,24 +9,22 @@ Where the CSI comes from:
 * **a capture's file** -- the board's stream takes one reader (``/var/csi/capture.lock``). When a capture starts on
   this laptop (its script holds ``LOCAL_LOCK``, from the web, cron or a shell) the own stream is stopped at once --
   the script spends several ssh round trips before it reaches the board's lock -- and the capture's growing ``.bin``
-  is read instead, so the curve goes on. When the capture's lock is released the own stream starts again.
+  is read instead, so the judgments go on. When the capture's lock is released the own stream starts again.
 
-The board's frame clock counts from boot, so values are placed on the wall clock by the arrival time of the frames
-(the smallest arrival lag seen, i.e. network and read delay folded in).
+The board's frame clock counts from boot, so judgments are placed on the wall clock by the arrival time of the frames
+(the smallest arrival lag seen, i.e. network and read delay folded in). The status also gives the sampling rate: the
+frames per second of the set the model reads (the dominant AP, 2x1, full width).
 """
 
 from __future__ import annotations
 
 import collections
-import math
 import os
 import re
 import signal
-import socket
 import subprocess
 import threading
 import time
-import warnings
 from pathlib import Path
 from typing import Any
 
@@ -49,67 +32,7 @@ import numpy as np
 
 from . import capture_control, mtk, realtime_presence
 
-LAG_S = 0.5
-WINDOW_S = 0.5
-HOP_S = 0.25
-REFRACTORY_S = 5.0
-# Measured 2026-11-02 at 43 Hz: the cut where an empty room alarms 0.3 times an hour, set on the other rooms.
-DEFAULT_THRESHOLD = 2.14
-# The same measurement with frames dropped from the 43 Hz recordings, the threshold reset per rate (about one empty
-# alarm an hour or fewer). The lower rates needed a longer window or lag, so their rows are for a signal this module
-# does not compute; they are shown so a rate drop can be read against them. % = share of labelled minutes that fire.
-RATE_TABLE: tuple[dict[str, Any], ...] = (
-    {"rate_hz": 43.0, "window_s": 0.5, "lag_s": 0.5, "threshold": 2.14, "empty_alarms_per_h": 0.3, "big": 100,
-     "small": 77, "still": 28, "static_fan": 26, "robot": 47, "entries": "7/8", "onset_s": 0.5},
-    {"rate_hz": 21.5, "window_s": 1.0, "lag_s": 0.5, "threshold": 1.57, "empty_alarms_per_h": 0.3, "big": 100,
-     "small": 92, "still": 41, "static_fan": 41, "robot": 61, "entries": "7/8", "onset_s": 1.0},
-    {"rate_hz": 10.8, "window_s": 1.0, "lag_s": 0.5, "threshold": 1.60, "empty_alarms_per_h": 1.2, "big": 100,
-     "small": 81, "still": 66, "static_fan": 71, "robot": 72, "entries": "6/8", "onset_s": 2.9},
-    {"rate_hz": 5.4, "window_s": 1.0, "lag_s": 1.0, "threshold": 1.83, "empty_alarms_per_h": 1.2, "big": 99,
-     "small": 77, "still": 67, "static_fan": 75, "robot": 44, "entries": "6/8", "onset_s": 7.8},
-    {"rate_hz": 2.7, "window_s": 2.0, "lag_s": 2.0, "threshold": 1.77, "empty_alarms_per_h": 1.8, "big": 98,
-     "small": 77, "still": 66, "static_fan": 76, "robot": 55, "entries": "7/8", "onset_s": 3.5},
-)
-
-# What the alarm is judged on, in the project's own terms, and what it separates -- the 2026-11-02 measurement
-# (1,097 labelled minutes of env1 / env2 / env3 / env3-1 at 43 Hz, threshold 2.14 set on the other rooms).
-METRIC: dict[str, Any] = {
-    "name": "self ratio x = 0.5 s step / one-frame step",
-    "family": [
-        "Its numerator is the step the sequence models read every second (s025 / s2 of the final model's 13 "
-        "channels: median over subcarriers of |r(t) - r(t - L)| / (|r(t)| + |r(t - L)|) on the CSI ratio), "
-        "here at L = 0.5 s and on every frame.",
-        "It is the symmetric relative step of the frame step (framediff), but on the CSI ratio, which "
-        "cancels the receiver's gain steps that make up the raw-amplitude step's loudest tail.",
-        "It is divided by its own one-frame step -- the noise of the moment -- so it needs no empty-room "
-        "calibration, unlike the 11F / 41F / GRU inputs, which are read against a room's empty minutes.",
-        "It is not a model and none of the 11F / 41 features: one number against one threshold (the 2026-11-02 "
-        "real-time test).",
-    ],
-    "separates": [
-        ["movement from an empty room, in every room measured, without calibration",
-         "empty rooms: 0.3 alarms/h over 3.4 h; big moves fire in 100 % of minutes"],
-        ["an arrival, within seconds",
-         "7 of 8 camera-dated entries, -9.3 to +10.3 s from the camera (median -0.2 s); the one-minute-in-five "
-         "verdict took a median 183 s"],
-        ["small movement, most of the time", "77 % of small-move minutes fire"],
-    ],
-    "does_not": [
-        ["a person from a non-human mover", "rotating fan 100 %, robot 47 %, static fan 26 % of minutes fire"],
-        ["anything while a rotating fan runs",
-         "x stays above the threshold 86-93 % of the time; the one missed entry was under a running fan"],
-        ["a still person from an empty room",
-         "28 % of still minutes fire -- presence stays the one-minute verdict's job"],
-        ["big from small across rooms", "a 'big only' threshold is 5.0 / 6.0 / 5.3 / 2.6 in env1 / 2 / 3 / 3-1"],
-        ["an exit (the room becoming empty)", "it fires on arrivals; 'empty' comes from the verdict"],
-        ["a noisy link (untested)",
-         "all four rooms were one link state; September's noisy-link captures (19.6 Hz) alarmed 12-73 times an "
-         "hour on empties"],
-    ],
-}
-KEEP_S = 2 * 3600.0                 # history the tab can show
-PERF_KEEP_S = 600.0                 # computation-time statistics cover the last 10 minutes
-RATE_BIN_S = 1.0                    # sampling rate reported per second
+RATE_KEEP_S = 60.0                  # per-second frame counts kept for the sampling rate
 POLL_S = 0.2
 SEGMENT_BYTES = 16 * 1024 * 1024    # ~90 s of stream at ~180 kB/s
 # One ssh stream lasts this long, then the next one starts (a gap of a few seconds an hour). Odd on purpose: no
@@ -127,105 +50,13 @@ SSH_OPTS = ["-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o
 _CAPTURE_NAME = re.compile(r"^\d{8}_\d{6}\.bin$")
 
 
-# ---------------------------------------------------------------------- signal
-class SelfRatio:
-    """The self ratio over a stream of CSI-ratio frames, fed chunk by chunk; causal and complete.
-
-    A value at hop time ``g`` is emitted once a frame later than ``g`` has arrived, so its window is final. Frames
-    must come in time order; a step back in time (a new board boot) or a change of width starts afresh.
-    """
-
-    def __init__(self, lag_s: float = LAG_S, window_s: float = WINDOW_S, hop_s: float = HOP_S) -> None:
-        self.lag_s, self.window_s, self.hop_s = float(lag_s), float(window_s), float(hop_s)
-        self.reset()
-
-    def reset(self) -> None:
-        self._t = np.zeros(0)
-        self._r: np.ndarray | None = None
-        self._st = np.zeros(0)
-        self._s1 = np.zeros(0)
-        self._sl = np.zeros(0)
-        self._next: float | None = None
-        self.dt: float | None = None
-        # the last push: (seconds on the per-frame steps, seconds on the per-hop windows, frames, values)
-        self.last_timing: tuple[float, float, int, int] = (0.0, 0.0, 0, 0)
-
-    @staticmethod
-    def _step(R: np.ndarray, mag: np.ndarray, T: np.ndarray, idx: np.ndarray, L: int, want: float, dt: float) -> np.ndarray:
-        if idx.size == 0:
-            return np.zeros(0)
-        with np.errstate(invalid="ignore", divide="ignore"), warnings.catch_warnings():
-            warnings.simplefilter("ignore", RuntimeWarning)          # all-NaN rows: a frame with no usable subcarrier
-            v = np.abs(R[idx] - R[idx - L]) / (mag[idx] + mag[idx - L])
-            s = np.nanmedian(v, axis=1)
-        # a pair that straddles a dropout is not a step at this lag
-        s[(T[idx] - T[idx - L]) > 1.5 * want + dt] = np.nan
-        return s
-
-    def push(self, t: np.ndarray, r: np.ndarray, first_hop: float | None = None) -> list[tuple[float, float]]:
-        """Add frames (times in s, ratio ``(n, subcarriers)``); returns the new ``(hop time, x)`` values."""
-        t = np.asarray(t, dtype=float)
-        if t.size == 0:
-            return []
-        c0 = time.perf_counter()
-        if self._r is not None and (r.shape[1] != self._r.shape[1] or t[0] < self._t[-1]):
-            self.reset()
-        T = t if self._r is None else np.concatenate([self._t, t])
-        R = r if self._r is None else np.concatenate([self._r, r])
-        m = T.size - t.size
-        recent = np.diff(T[-400:])
-        if recent.size:
-            self.dt = float(np.median(recent))
-        dt = self.dt
-        if not dt or dt <= 0:
-            self._t, self._r = T, R
-            return []
-        L = max(1, int(round(self.lag_s / dt)))
-        mag = np.abs(R)
-        new = np.arange(max(m, 1), T.size)
-        s1 = self._step(R, mag, T, new, 1, dt, dt)
-        sl = np.full(new.size, np.nan)
-        has = new >= L
-        sl[has] = self._step(R, mag, T, new[has], L, self.lag_s, dt)
-        self._st = np.concatenate([self._st, T[new]])
-        self._s1 = np.concatenate([self._s1, s1])
-        self._sl = np.concatenate([self._sl, sl])
-        # frames kept: enough for the lag of the next chunk's first frame
-        cut = max(0, min(T.size - (L + 1), int(np.searchsorted(T, T[-1] - self.lag_s - 1.0))))
-        self._t, self._r = T[cut:], R[cut:]
-
-        c1 = time.perf_counter()
-        out: list[tuple[float, float]] = []
-        if self._next is None:
-            start = T[0] + self.lag_s + self.window_s if first_hop is None else first_hop
-            self._next = start if first_hop is not None else math.ceil(start / self.hop_s) * self.hop_s
-        elif t[0] - self._next > 5.0:
-            # a gap (stream restarted, source switched): one empty value marks it, then on from the new frames
-            out.append((self._next, math.nan))
-            self._next = math.ceil((t[0] + self.lag_s) / self.hop_s) * self.hop_s
-        need = max(2, int(0.5 * self.window_s / dt))
-        while self._next <= T[-1]:
-            g = self._next
-            a = int(np.searchsorted(self._st, g - self.window_s, side="right"))
-            b = int(np.searchsorted(self._st, g, side="right"))
-            v1, vl = self._s1[a:b], self._sl[a:b]
-            v1, vl = v1[np.isfinite(v1)], vl[np.isfinite(vl)]
-            x = float(np.median(vl) / np.median(v1)) if (b - a >= need and v1.size >= need and vl.size >= need) else math.nan
-            out.append((g, x))
-            self._next = g + self.hop_s
-        keep = int(np.searchsorted(self._st, self._next - self.window_s - self.hop_s, side="right"))
-        if keep:
-            self._st, self._s1, self._sl = self._st[keep:], self._s1[keep:], self._sl[keep:]
-        self.last_timing = (c1 - c0, time.perf_counter() - c1, int(t.size), len(out))
-        return out
-
-
 class FrameReader:
-    """CSI-ratio frames appended to one growing MTK file since the last call.
+    """Frames appended to one growing MTK file since the last call.
 
-    The frame set is the one every other view reads (``framediff._uniform_selection``): the dominant AP, 2x1
-    (both of its transmit chains), full width. The AP is fixed once 200 frames have been seen; it can be handed
-    on from the previous segment of the same stream.
+    ``read`` counts the frames of the set the model reads (``framediff._uniform_selection``): the dominant AP, 2x1
+    (both of its transmit chains), full width; the AP is fixed once 200 frames have been seen and can be handed on
+    from the previous segment of the same stream. ``last_ids`` is every frame the last ``read`` took, for the
+    presence ring, which picks its own uniform set per window.
     """
 
     def __init__(self, path: str | Path, mac: str | None = None) -> None:
@@ -259,9 +90,9 @@ class FrameReader:
             return False
         return True
 
-    def read(self) -> tuple[np.ndarray, np.ndarray, int]:
-        """``(times s, ratio (n, subcarriers), frames read)`` -- the board's clock; empty when nothing is new."""
-        empty = (np.zeros(0), np.zeros((0, 0), dtype=complex), 0)
+    def read(self) -> tuple[np.ndarray, int]:
+        """``(times s of the new uniform-set frames, frames read)`` -- the board's clock; empty when nothing is new."""
+        empty = (np.zeros(0), 0)
         if not self._open():
             return empty
         idx = self.index
@@ -279,14 +110,7 @@ class FrameReader:
         macs = np.asarray(idx.source_macs, dtype=object)[ids]
         keep = ((idx.num_rx_arr[ids] == 2) & (idx.num_tx_arr[ids] == 1) & (macs == self.mac)
                 & (idx._bins[ids] == idx.num_subcarriers))
-        sel = ids[keep]
-        if sel.size == 0:
-            return np.zeros(0), np.zeros((0, 0), dtype=complex), int(ids.size)
-        H = mtk.decode_complex(self.path, idx, sel)[:, :2, :]
-        with np.errstate(invalid="ignore", divide="ignore"):
-            r = H[:, 1, :] / H[:, 0, :]
-        r[~np.isfinite(r)] = np.nan
-        return idx._stamps[sel] / 1e3, r, int(ids.size)
+        return idx._stamps[ids[keep]] / 1e3, int(ids.size)
 
 
 # ---------------------------------------------------------------------- helpers
@@ -324,14 +148,6 @@ def wired(board: str) -> tuple[bool, str]:
     return False, f"no cable: the board is routed via {dev or 'nothing'}, not {capture_control.WIRED_IFACE}"
 
 
-def _stats(v: np.ndarray) -> dict[str, float | int]:
-    """last / min / mean / p50 / p95 / max / n of a series (in the order it was recorded)."""
-    v = np.asarray(v, dtype=float)
-    return {"last": round(float(v[-1]), 4), "min": round(float(v.min()), 4), "mean": round(float(v.mean()), 4),
-            "p50": round(float(np.median(v)), 4), "p95": round(float(np.percentile(v, 95)), 4),
-            "max": round(float(v.max()), 4), "n": int(v.size)}
-
-
 class SegmentWriter:
     """Copies the ssh stream into segment files, cutting at record boundaries (``magic | length u16 LE | body``)."""
 
@@ -350,12 +166,14 @@ class SegmentWriter:
         self._thread = threading.Thread(target=self._run, name="realtime-writer", daemon=True)
 
     def start(self) -> "SegmentWriter":
+        """Open the first segment and start copying the stream."""
         self.dir.mkdir(parents=True, exist_ok=True)
         self._new_segment()
         self._thread.start()
         return self
 
     def join(self, timeout: float) -> None:
+        """Wait up to ``timeout`` s for the copy to end (the stream closed)."""
         self._thread.join(timeout)
 
     def _new_segment(self) -> None:
@@ -431,11 +249,11 @@ class SegmentWriter:
 
 # ---------------------------------------------------------------------- monitor
 class RealtimeMonitor:
-    """Keeps the stream running, the self ratio current, and the history the tab draws."""
+    """Keeps the stream running and feeds its frames to the presence judgments (``presence``)."""
 
     def __init__(self, board: str | None = capture_control.DEFAULT_BOARD, capture_dir: str | Path | None = None,
                  local_lock: str = capture_control.LOCAL_LOCK, rt_dir: str | Path = RT_DIR,
-                 ping_interval: float = capture_control.PING_INTERVAL, threshold: float = DEFAULT_THRESHOLD) -> None:
+                 ping_interval: float = capture_control.PING_INTERVAL) -> None:
         if capture_dir is None:
             shared = capture_control.SHARED_CAPTURE_DIR
             capture_dir = shared if shared.is_dir() else capture_control.REPO / "captures"
@@ -444,7 +262,6 @@ class RealtimeMonitor:
         self.local_lock = local_lock
         self.rt_dir = Path(rt_dir)
         self.ping_interval = float(ping_interval)
-        self.threshold = float(threshold)
         self._lock = threading.RLock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -453,20 +270,13 @@ class RealtimeMonitor:
         self.detail = ""
         self.source: str | None = None  # "stream" | "capture"
         self.source_file: str | None = None
-        self.points: collections.deque = collections.deque()   # (wall t, x, source code 0 stream / 1 capture)
         self.rates: collections.deque = collections.deque()    # (wall t of the second, frames in it)
-        self.alarms: collections.deque = collections.deque()   # (wall t, x)
         self.log: collections.deque = collections.deque(maxlen=80)
         self.started_at: float | None = None
         self.frames = 0
-        self.perf: collections.deque = collections.deque()      # per batch: (wall t, frames, read s, step s, hop s, values)
-        self.latency: collections.deque = collections.deque()   # per value: (wall t, s from its time to computed)
-        self.host = socket.gethostname()
-        self._sr = SelfRatio()
         self._offset: float | None = None
         self._rate_sec: int | None = None
         self._rate_n = 0
-        self._last_alarm = -math.inf
         self._proc: subprocess.Popen | None = None
         self._writer: SegmentWriter | None = None
         self._board_pid: int | None = None
@@ -476,10 +286,11 @@ class RealtimeMonitor:
         self._seg_i = 0
         self._next_try = 0.0
         self._free_since: float | None = 0.0   # since when no capture has held LOCAL_LOCK (0: not since we started)
-        self.presence = realtime_presence.PresenceJudge()   # 13F / 15F every 5 s on the same frames
+        self.presence = realtime_presence.PresenceJudge()   # 13F every 5 s on the same frames
 
     # ------------------------------------------------------------------ public
     def start(self) -> None:
+        """Start the stream and the presence judgments (it starts with the server; this undoes a stop)."""
         with self._lock:
             if self._thread is not None and self._thread.is_alive():
                 self.enabled = True
@@ -495,6 +306,7 @@ class RealtimeMonitor:
             self._thread.start()
 
     def stop(self) -> None:
+        """Stop the stream (ending it on the board) and the judgments."""
         with self._lock:
             thread = self._thread
             self.enabled = False
@@ -503,20 +315,11 @@ class RealtimeMonitor:
             thread.join(timeout=20)
         self.presence.stop()
 
-    def set_threshold(self, value: float) -> None:
-        if not (math.isfinite(value) and 0.5 <= value <= 100):
-            raise ValueError(f"threshold must be between 0.5 and 100, got {value}")
-        with self._lock:
-            self.threshold = float(value)
-            self._note(f"threshold set to {value:g}")
-
-    def status(self, since: float = 0.0, window_s: float = 900.0, psince: float = 0.0) -> dict[str, Any]:
+    def status(self, window_s: float = 900.0, psince: float = 0.0) -> dict[str, Any]:
+        """The stream's state and the judgments since ``psince`` (epoch s; at most the last ``window_s``)."""
         presence = self.presence.status(psince, window_s)
         with self._lock:
             now = time.time()
-            lo = max(float(since), now - float(window_s))
-            pts = [p for p in self.points if p[0] > lo]
-            rates = [p for p in self.rates if p[0] > lo]
             recent = [n for (t, n) in self.rates if t > now - 6.0]
             return {
                 "enabled": self.enabled,
@@ -527,22 +330,9 @@ class RealtimeMonitor:
                 "board": self.board,
                 "now": now,
                 "started_at": self.started_at,
-                "threshold": self.threshold,
-                "default_threshold": DEFAULT_THRESHOLD,
                 "ping_interval_s": self.ping_interval,
                 "sampling_rate_hz": float(np.mean(recent)) if recent else None,
                 "frames": self.frames,
-                "signal": {"lag_s": self._sr.lag_s, "window_s": self._sr.window_s, "hop_s": self._sr.hop_s,
-                           "refractory_s": REFRACTORY_S},
-                "rate_table": list(RATE_TABLE),
-                "metric": METRIC,
-                "t": [round(p[0], 3) for p in pts],
-                "x": [None if not math.isfinite(p[1]) else round(p[1], 4) for p in pts],
-                "src": [p[2] for p in pts],
-                "rate_t": [p[0] for p in rates],
-                "rate": [p[1] for p in rates],
-                "alarms": [{"t": a[0], "x": round(a[1], 3)} for a in self.alarms if a[0] > now - float(window_s)],
-                "timing": self._timing(now),
                 "presence": presence,
                 "log": list(self.log)[-30:],
             }
@@ -661,7 +451,7 @@ class RealtimeMonitor:
                 closed = path in w.closed
             if self._reader is None or self._reader.path != path:
                 self._reader = FrameReader(path, mac=self._reader.mac if self._reader else None)
-            got = self._consume(self._reader, 0)
+            got = self._consume(self._reader)
             if got or not closed:
                 if not closed:
                     return
@@ -785,15 +575,14 @@ class RealtimeMonitor:
             with self._lock:
                 self.source, self.source_file = "capture", newest.name
                 self._note(f"following the capture's file {newest.name}")
-        self._consume(self._reader, 1)
+        self._consume(self._reader)
         with self._lock:
             self.state, self.detail = "capture", f"reading the running capture's file {newest.name}"
 
     # ------------------------------------------------------------------ frames -> values
-    def _consume(self, reader: FrameReader, src: int) -> int:
-        c0 = time.perf_counter()
-        t, r, n = reader.read()
-        read_s = time.perf_counter() - c0
+    def _consume(self, reader: FrameReader) -> int:
+        """Read the reader's new frames into the presence ring and count the sampling rate; returns frames read."""
+        t, n = reader.read()
         if n == 0:
             return 0
         now = time.time()
@@ -805,12 +594,12 @@ class RealtimeMonitor:
         if reader.index is not None:
             try:
                 self.presence.feed(reader.path, reader.index, reader.last_ids, off)
-            except Exception as exc:  # the movement channel goes on whatever the presence ring does
+            except Exception as exc:  # the stream goes on whatever the presence ring does
                 with self._lock:
                     self._note(f"presence ring: {type(exc).__name__}: {exc}")
         with self._lock:
             self.frames += int(t.size)
-            # frames the signal used, per wall-clock second; a second closes when a later one starts
+            # frames of the uniform set per wall-clock second; a second closes when a later one starts
             secs, counts = np.unique(np.floor(t + off).astype(np.int64), return_counts=True)
             for sec, cnt in zip(secs.tolist(), counts.tolist()):
                 if self._rate_sec is None:
@@ -822,54 +611,11 @@ class RealtimeMonitor:
                     self._rate_sec, self._rate_n = sec, cnt
                 else:
                     self._rate_n += cnt
-            if t.size and r.size:
-                new = self._sr.push(t, r)
-                done = time.time()
-                step_s, hop_s, _, _ = self._sr.last_timing
-                self.perf.append((done, int(t.size), read_s, step_s, hop_s, len(new)))
-                for g, x in new:
-                    wall = g + off
-                    self.points.append((wall, x, src))
-                    if math.isfinite(x):
-                        self.latency.append((done, done - wall))
-                    if math.isfinite(x) and x >= self.threshold and wall - self._last_alarm >= REFRACTORY_S:
-                        self.alarms.append((wall, x))
-                        self._last_alarm = wall
             if self.source == "stream" and self.state != "streaming" and t.size:
                 self.state, self.detail = "streaming", f"own stream from {self.board}, stimulus every {self.ping_interval:g} s"
-            cut = now - KEEP_S
-            for dq in (self.points, self.rates, self.alarms):
-                while dq and dq[0][0] < cut:
-                    dq.popleft()
-            for dq in (self.perf, self.latency):
-                while dq and dq[0][0] < now - PERF_KEEP_S:
-                    dq.popleft()
+            while self.rates and self.rates[0][0] < now - RATE_KEEP_S:
+                self.rates.popleft()
         return n
-
-    def _timing(self, now: float) -> dict[str, Any]:
-        """Computation time over the last ``PERF_KEEP_S`` on this host. Frames are handled in batches (one per
-        ``POLL_S`` tick), so a per-frame time is a batch's time over its frames; a per-value time is the batch's
-        window medians over its values. Latency: from a value's time to when it was computed (stream transfer,
-        the tick and the computation together)."""
-        rows = [p for p in self.perf if p[1] > 0]
-        f = np.array([p[1] for p in rows], dtype=float)
-        rd, st, hp = (np.array([p[i] for p in rows], dtype=float) for i in (2, 3, 4))
-        nv = np.array([p[5] for p in rows], dtype=float)
-        has = nv > 0
-        span = (now - rows[0][0]) if len(rows) > 1 else 0.0
-        return {
-            "host": self.host,
-            "window_s": PERF_KEEP_S,
-            "batches": len(rows),
-            "per_frame_us": _stats((rd + st) / f * 1e6) if rows else None,
-            "decode_per_frame_us": _stats(rd / f * 1e6) if rows else None,
-            "steps_per_frame_us": _stats(st / f * 1e6) if rows else None,
-            "per_value_us": _stats(hp[has] / nv[has] * 1e6) if has.any() else None,
-            "batch_ms": _stats((rd + st + hp) * 1e3) if rows else None,
-            "frames_per_batch": _stats(f) if rows else None,
-            "latency_s": _stats(np.array([v for _, v in self.latency], dtype=float)) if self.latency else None,
-            "cpu_percent": round(100.0 * float((rd + st + hp).sum()) / span, 3) if span > 0 else None,
-        }
 
     def _note(self, text: str) -> None:
         self.log.append(f"{time.strftime('%H:%M:%S')}  {text}")
@@ -891,12 +637,3 @@ def monitor() -> RealtimeMonitor:
                                        capture_dir=env.get("CAPTURE_DIR") or None,
                                        local_lock=env.get("CAPTURE_LOCK", capture_control.LOCAL_LOCK))
         return _monitor
-
-
-def reset_monitor() -> None:
-    """Stop and forget the singleton (tests)."""
-    global _monitor
-    with _monitor_lock:
-        m, _monitor = _monitor, None
-    if m is not None:
-        m.stop()

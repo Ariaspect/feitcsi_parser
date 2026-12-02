@@ -1,8 +1,0 @@
-LOEO env1: n 265, max |p_base - deck P_cur| 3.2e-08, flips 0
-LOEO env2: n 270, max |p_base - deck P_cur| 1.1e-07, flips 0
-LOEO env3: n 265, max |p_base - deck P_cur| 3.5e-08, flips 0
-LOEO env3-1: n 105, max |p_base - deck P_cur| 4.8e-09, flips 0
-scn C: n 1877, max |p_base - deck p_s3| 5.5e-08
-scn A: n 432, max |p_base - deck p_s3| 2.0e-08
-scn B: n 168, compared 168, max |p_base - deck p_s3| 2.8e-08
-scn D: windows 1191 of the deck's 1191, max |p_base - deck p_s3| 1.1e-07

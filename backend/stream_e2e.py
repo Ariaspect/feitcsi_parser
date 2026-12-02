@@ -1,5 +1,5 @@
 """Streaming e2e model (user 2026-11-18: "앞으로 e2e 모델은 현재 후보로 배포해"): sbo.B.lfhftl.st16.att.noaug on the
-always-on board stream -- every 5 s the last 61 s, the same windows as the 15F streaming test (user 11-17).
+always-on board stream -- every 5 s the last 61 s, the same windows as the final model's stream (``stream_phys``).
 
 Model (bundle ``backend/e2e_deploy``, made by experiments/e2e/deploy_bundle_xt.py on lg: the deck's E2E model, the same
 architecture refit on the all-data training set, sbo.B.lfhftl.st16.att.noaug.xt): spectral branches lf / hf / tl
@@ -11,9 +11,9 @@ The input of a window is ``e2e_np.prep_cols`` of a one-minute capture holding th
 ring's (uniform set, full width, nulls filled over the window), then the live-bin and
 frame masks, the antenna ratio on the 30 used bins, ``af8.resample``, resample_poly to 40 Hz, z = r / mean - 1, float16.
 
-Self-contained: the frame ring, the per-frame decode and the window null fill are copies of the 15F stream test's
-``stream_phys.FrameRing`` / ``tfm_phys_fast.decode_raw2`` / ``fill_nulls2`` (wt-ml, uncommitted on 11-18), whose
-arithmetic is ``tfm_phys_fast.decode2``'s split in two (integer decode, then the fill), so this module needs neither.
+Self-contained: the frame ring, the per-frame decode and the window null fill are copies of
+``stream_phys.FrameRing`` / ``tfm_phys_fast.decode_raw2`` / ``fill_nulls2``, whose arithmetic is
+``tfm_phys_fast.decode2``'s split in two (integer decode, then the fill), so this module needs neither.
 
 Calibration (fixed5, the training's): a room's per-bin scale = the median over its install empty minutes of
 ``noise_level`` (median |first difference| / sqrt 2 of the prepared minute) divided by the training constant
@@ -123,9 +123,11 @@ class Ring:
         return int(ids.size)
 
     def last_stamp(self) -> int | None:
+        """The newest frame's stamp (ms), or None when empty."""
         return int(self._chunks[-1]["stamp"].max()) if self._chunks else None
 
     def nbytes(self) -> int:
+        """Bytes of decoded CSI held."""
         return sum(c["raw"].nbytes for c in self._chunks)
 
     def frames(self, end_stamp: int, window_s: float = WINDOW_S) -> dict[str, Any] | None:
@@ -225,11 +227,13 @@ class Model:
         self.pool = N.Pool(cores, self.nets) if cores and len(cores) > 1 else None
 
     def logit(self, arr: np.ndarray, scale: np.ndarray, timings: dict[str, float] | None = None) -> float:
+        """The mean logit of a prepared window with the room's per-bin ``scale``."""
         if self.pool is None:
             return N.judge_fast(arr, scale, CFG, self.nets, STARTS, OFFS, timings=timings)
         return _judge_pool(self.pool, arr, scale)
 
     def close(self) -> None:
+        """Stop the worker pool, if any."""
         if self.pool is not None:
             self.pool.close()
 

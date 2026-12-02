@@ -154,6 +154,7 @@ def test_stft_ignores_structurally_dead_subcarriers() -> None:
 from pathlib import Path  # noqa: E402
 
 CAPTURES = Path(__file__).resolve().parent.parent / "captures"
+REAL = "csi_ratio_phase_time_unwrapped"     # the real-valued Doppler metric
 
 
 def _capture_or_skip(name: str = "capture.dat") -> Path:
@@ -173,7 +174,7 @@ def test_compute_doppler_shape_metadata_and_nyquist() -> None:
     t0, t1 = float(t[0]), float(t[-1])
     expected_fs = 1.0 / float(np.median(np.diff(t)[np.diff(t) > 0]))
 
-    spec, meta = compute_doppler(p, t0, t1, "amplitude", win_seconds=10.0)
+    spec, meta = compute_doppler(p, t0, t1, REAL, win_seconds=10.0)
 
     assert spec.dtype == np.float32
     assert spec.shape[0] > meta["win"] // 2      # zero-padded frequency grid
@@ -202,7 +203,7 @@ def test_compute_doppler_clamps_a_window_longer_than_the_range() -> None:
 
     p = _capture_or_skip()
     t0 = float(get_index(p).times[0])
-    spec, meta = compute_doppler(p, t0, t0 + 20.0, "amplitude", win_seconds=600.0)
+    spec, meta = compute_doppler(p, t0, t0 + 20.0, REAL, win_seconds=600.0)
 
     assert spec.shape[1] >= 1
     assert meta["win_seconds"] < 600.0, "the window must report what it used"
@@ -216,7 +217,7 @@ def test_compute_doppler_still_refuses_a_range_too_short_to_mean_anything() -> N
     p = _capture_or_skip()
     t0 = float(get_index(p).times[0])
     with pytest.raises(ValueError, match="too few"):
-        compute_doppler(p, t0, t0 + 1.0, "amplitude", win_seconds=30.0)
+        compute_doppler(p, t0, t0 + 1.0, REAL, win_seconds=30.0)
 
 
 def test_compute_doppler_sample_rate_is_stable_across_zoom() -> None:
@@ -234,7 +235,7 @@ def test_compute_doppler_sample_rate_is_stable_across_zoom() -> None:
 
     rates = []
     for span in (float(t[-1] - t[0]), 100.0, 20.0):
-        _, meta = compute_doppler(p, t0, t0 + span, "amplitude", win_seconds=10.0)
+        _, meta = compute_doppler(p, t0, t0 + span, REAL, win_seconds=10.0)
         rates.append(meta["fs"])
 
     assert max(rates) == pytest.approx(min(rates), rel=1e-9)

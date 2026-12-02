@@ -1,58 +1,50 @@
-"""The Physics tab's models (user 2026-11-12): the default Transformer with physics channels in place of the
-reflection and breathing channels that machines fool. ``seq13pw`` (13 channels) and ``seq15pwu`` (the same + pk_u,
-bs_u) are the two best sets of the challenger benchmark's channel-set study (exp/challengers,
-experiments/challengers/CHANNELSET_REPORT.md); the 17-channel base (``seq17``) is kept here, calibrated the same way,
-for comparison.
+"""The final model (the final deck, 2026-11-30): ``seq13pw``, 13 per-second channels on a 61-s window, judged by ONE
+Transformer net (seed 0, fixed before training) trained on the whole 61-s window with stochastic weight averaging -- the
+equal mean of the weights after epochs 13 to 25 -- and judged the same way: one forward over the 61-token window,
+person if P > 0.5. Training left out the windows whose CSI rate, (frames - 1) / span, is under 30 Hz (two 18.4 Hz
+captures), so no window under ``MIN_RATE_HZ`` is judged (``rate_ok``). The Physics tab (``evaluate``), the Realtime tab
+(``backend.realtime_presence``) and the board (``backend.stream_run``) judge with it.
 
-What the study changed from the 17 (s025 s2 s5 pk rpm pk_diff pk_res drift ret g15 bs_all bs_r1 bs_r2 bs_tap bs_f
-plf_res plf_g): kept s025 s2 rpm bs_f plf_res plf_g; removed s5 pk pk_diff pk_res drift ret g15 bs_all bs_r1 bs_r2
-bs_tap; added, per second on the same 61 s window:
+The channels, per second on the window:
 
+* ``s025 s2``   median step of the CSI ratio at 0.25 / 2 s.
 * ``lgrow``     log(s5 / s025): a sub-wavelength slow displacement (breathing, posture) grows from 0.25 s to 5 s;
   blades, a moving vacuum and noise are flat. Scale-free, not calibrated.
 * ``g15_res``   2 s step of the direct-path-gated signal (g15's) after its two strongest 1 s high-passed directions
   are projected out: a compact scatterer (blades, a vacuum) moves only those few patterns.
 * ``u_g15v``    the same with ``swing_a`` x its swing-phase average removed too (the swing-locked reflection change).
-* ``sT``        step at one swing period T: a fan alone comes back after one swing (ret divided it by the T/2 step,
-  which let a strongly seen swing hide a person).
+* ``sT``        step at one swing period T: a fan alone comes back after one swing.
 * ``swing_ab``  the share of the breathing-band change (1 s minus 6 s moving average) locked to the swing phase,
   above the chance share of independent cycles, clipped to [0, 1]; one value per window, not calibrated.
 * ``pk_w``, ``bs_w``  FarSense peak / breathing prominence after w = max(swing_a, swing_ab) x the swing-phase average
   is subtracted: only as much swing as is seen comes out, so with no fan (w = 0) they equal pk / bs_all.
-* ``pk_u``, ``bs_u`` (seq15pwu only)  the same with the whole swing-phase average removed.
+* ``rpm``, ``bs_f``  FarSense breathing rate / the strongest breathing line's frequency.
+* ``plf_res``, ``plf_g``  phase-locked fraction of the 0.25 s motion energy at the swing period (``tfm_series._plf``).
 
-``swing_a`` is ``swing_ab`` on the slow band (6 s moving average). T is ``af8.swing_period``. Values are identical to
-the benchmark's extraction (bench/newch_extract.py, itself checked against ``backend.tfm_series``): only the channels a
-model needs are computed, and a w = 0 window reuses the plain FarSense / bs runs (subtracting 0 x the average leaves the
-signal bit-identical).
+``swing_a`` is ``swing_ab`` on the slow band (6 s moving average). T is ``af8.swing_period``. ``series`` is the
+reference arithmetic (the 30-s model's training extraction runs it); ``backend.tfm_phys_fast`` computes the same values
+faster and is what the tabs and the board run.
 
-Calibration (the benchmark's regime B, "fixed5"): log on the step channels, then on the calibrated channels minus the
-median of the room's five frozen install empty minutes, divided by their MAD x 1.4826 shrunk halfway (geometrically)
-toward the training rooms' (pool). The judged room is always the held-out one: env1 by the model trained on env2 + env3
-+ env3-1, ..., the scenario C session by the env1 + env2 model with env3-1's references. Then the fold's training-row
-standardisation, missing -> 0, and each channel's availability in the raw series appended (2C x 61). Network as
-``backend.tfm_model`` (one token a second, d 16, one post-norm encoder layer, 2 heads, FFN 32, CLS), 5 seeds, P = their
-mean, person if P > 0.5. Weights from ``scripts/fit_tfm_phys.py`` (``tfm_phys.npz`` / ``tfm_phys.json``), which checked
-them against the benchmark's saved probabilities. numpy only (runs on the board).
+Calibration: log on the step channels, then on the calibrated channels minus the median of the fold's five reference
+minutes, divided by their MAD x 1.4826 shrunk halfway (geometrically) toward the training rooms' (pool):
 
-The final model (default since 2026-11-30, the final deck): seq13pw is judged by ONE net, seed 0 (fixed before
-training), trained on the whole 61-s window (no crop) with stochastic weight averaging -- the equal mean of the weights
-after epochs 13 to 25 -- and judged the same way: one forward over the 61-token window, person if P > 0.5. Training left
-out the windows whose CSI rate, (frames - 1) / span, is under 30 Hz (two 18.4 Hz captures), so the streaming deployment
-does not judge such a window either (``MIN_RATE_HZ``, ``rate_ok``). ``DECK``, ``tfm_deck.npz`` / ``tfm_deck.json``,
-exported by experiments/final_window_swa_20261130/lg/scripts/export_final_model.py:
-* folds env1, env2, env3, env3-1 (the environment rows): the net trained on the other rooms; the judged room is
-  calibrated by its label-free low-P5 reference -- the 5 of its minutes with the lowest P, picked without labels --
-  and a picked minute is judged with the other four;
+* folds env1, env2, env3, env3-1 (the environment rows): the net trained on the other rooms; the judged room's
+  reference is its label-free low-P5 pick -- the 5 of its minutes with the lowest P, picked without labels -- and a
+  picked minute is judged with the other four;
 * fold scnC (scenarios, Realtime, board): the env1 + env2 net with the room's 5 install empty minutes.
-Calibration formula, channels and network are those above. seq15pwu and seq17 keep the 2026-11-12 5-seed mean.
-``TFM_PHYS_MODELS=legacy`` (environment) restores the 2026-11-12 deployment for seq13pw too.
+
+Then the fold's training-row standardisation, missing -> 0, and each channel's availability in the raw series appended
+(2C x 61); the network is ``backend.tfm_model.forward``. Weights, standardisation and reference minutes: ``tfm_deck.npz``
+/ ``tfm_deck.json``, exported by experiments/final_window_swa_20261130/lg/scripts/export_final_model.py.
+``tfm_phys.json`` holds what the training scripts read from the backend (cy_v2_eval.py, export_final_model.py,
+export_final30_model.py and the 30-s scripts of experiments/final_deck_20261128): the model's channel lists, the rooms'
+install empty minutes (``ref_keys``) and ``phys_channels``, the row order of the 30-s training caches (the 13 channels,
+then pk_u and bs_u of an earlier model). numpy only (runs on the board).
 """
 
 from __future__ import annotations
 
 import json
-import os
 import time
 from functools import lru_cache
 from pathlib import Path
@@ -66,26 +58,20 @@ from backend.tfm_model import forward as _forward, room_for
 N = TS.N
 _HERE = Path(__file__).resolve().parent
 META: dict[str, Any] = json.loads((_HERE / "tfm_phys.json").read_text())
-_W = np.load(_HERE / "tfm_phys.npz")
-MODELS: list[str] = META["order"]                      # seq13pw, seq15pwu, seq17
-NEW_MODELS = [m for m in MODELS if m != "seq17"]
-THRESHOLD = float(META["threshold"])
-SEEDS = int(META["seeds"])
+DECK: dict[str, Any] = json.loads((_HERE / "tfm_deck.json").read_text())
+MODEL: str = DECK["model"]                              # seq13pw
+PHYS_CHANNELS: list[str] = list(META["models"][MODEL]["channels"])
+THRESHOLD = float(DECK["verdict"]["threshold"])
+MIN_RATE_HZ = float(DECK["verdict"]["min_rate_hz"])
 _PARAMS = ("inp_w", "inp_b", "pos", "cls", "in_w", "in_b", "out_w", "out_b", "l1_w", "l1_b", "l2_w", "l2_b",
            "n1_g", "n1_b", "n2_g", "n2_b", "h_w", "h_b")
-NETS = {m: {f: [{k: _W[f"{m}_{f}_s{s}_{k}"].astype(float) for k in _PARAMS} for s in range(SEEDS)]
-            for f in META["models"][m]["folds"]} for m in MODELS}
-FOLD = {m: {f: {k: _W[f"{m}_{f}_{k}"].astype(float) for k in ("mu", "sd", "pool")} for f in META["models"][m]["folds"]}
-        for m in MODELS}
-REF = {m: {r: _W[f"{m}_ref_{r}"].astype(float) for r in META["ref_keys"]} for m in MODELS}   # logged, (5, C, 61)
-# Every channel the two physics models read, in display order (seq15pwu's: seq13pw's then pk_u, bs_u).
-PHYS_CHANNELS: list[str] = list(dict.fromkeys(c for m in NEW_MODELS for c in META["models"][m]["channels"]))
-# Display-only results: the full-dataset check (scripts/verify_tfm_phys.py) and the board timing
-# (scripts/bench_tfm_phys_board.py), merged by scripts/tfm_phys_results.py; {} until they exist.
-try:
-    RESULTS: dict[str, Any] = json.loads((_HERE / "tfm_phys_results.json").read_text())
-except OSError:
-    RESULTS = {}
+_D = np.load(_HERE / "tfm_deck.npz")
+# model -> fold -> the fold's nets (one) / its standardisation and pool; fold -> (reference stems, logged (5, C, 61))
+NETS = {MODEL: {f: [{k: _D[f"{MODEL}_{f}_{k}"].astype(float) for k in _PARAMS}] for f in DECK["folds"]}}
+FOLD = {MODEL: {f: {k: _D[f"{MODEL}_{f}_{k}"].astype(float) for k in ("mu", "sd", "pool")} for f in DECK["folds"]}}
+_REF: dict[str, tuple[list[str], np.ndarray]] = {
+    f: (list(info["ref_keys"]), _D[f"{MODEL}_{f}_ref"].astype(float)) for f, info in DECK["folds"].items()}
+_STATS: dict[tuple[str, str | None], tuple[np.ndarray, np.ndarray]] = {}
 
 
 def _stats(v: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -97,35 +83,13 @@ def _stats(v: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return med, np.where(mad > 1e-9, mad, np.where(sd > 1e-9, sd, 1.0))
 
 
-_REF_STATS = {m: {r: _stats(REF[m][r]) for r in META["ref_keys"]} for m in MODELS}
-
-# ----------------------------------------------------------------------------------------------- final model
-# The final deck's seq13pw (see the module docstring) replaces the 5-seed nets of that model, fold by fold, unless
-# TFM_PHYS_MODELS=legacy. VERDICT holds the final model's rule (one net over the whole window, P > 0.5, windows of at
-# least MIN_RATE_HZ); every model is judged by the mean of its nets' P over one full-window forward.
-DECK: dict[str, Any] = json.loads((_HERE / "tfm_deck.json").read_text())
-LEGACY = os.environ.get("TFM_PHYS_MODELS", "deck") == "legacy"
-VERDICT: dict[str, dict[str, Any]] = {}
-_DECK_REF: dict[str, dict[str, tuple[list[str], np.ndarray]]] = {}    # model -> fold -> (reference stems, logged minutes)
-if not LEGACY:
-    _D = np.load(_HERE / "tfm_deck.npz")
-    _dm = DECK["model"]
-    for _f, _info in DECK["folds"].items():
-        NETS[_dm][_f] = [{k: _D[f"{_dm}_{_f}_{k}"].astype(float) for k in _PARAMS}]
-        FOLD[_dm][_f] = {k: _D[f"{_dm}_{_f}_{k}"].astype(float) for k in ("mu", "sd", "pool")}
-        _DECK_REF.setdefault(_dm, {})[_f] = (list(_info["ref_keys"]), _D[f"{_dm}_{_f}_ref"].astype(float))
-    VERDICT[_dm] = DECK["verdict"]
-MIN_RATE_HZ = float(DECK["verdict"]["min_rate_hz"])
-_DECK_STATS: dict[tuple[str, str, str | None], tuple[np.ndarray, np.ndarray]] = {}
-
-
-def _deck_stats(model: str, fold: str, stem: str | None) -> tuple[np.ndarray, np.ndarray]:
+def _ref_stats(fold: str, stem: str | None) -> tuple[np.ndarray, np.ndarray]:
     """Median / MAD of the fold's reference minutes; a reference minute itself is judged with the other four."""
-    keys, ref = _DECK_REF[model][fold]
-    k = (model, fold, stem if stem in keys else None)
-    if k not in _DECK_STATS:                           # computed once: nanmedian is slow on the board's numpy
-        _DECK_STATS[k] = _stats(ref if k[2] is None else np.delete(ref, keys.index(stem), axis=0))
-    return _DECK_STATS[k]
+    keys, ref = _REF[fold]
+    k = (fold, stem if stem in keys else None)
+    if k not in _STATS:                                # computed once: nanmedian is slow on the board's numpy
+        _STATS[k] = _stats(ref if k[1] is None else np.delete(ref, keys.index(stem), axis=0))
+    return _STATS[k]
 
 
 def rate_ok(rate_hz: float | None) -> bool:
@@ -179,8 +143,9 @@ def swing_alpha(x: np.ndarray, T: int, fs: float, band: bool = False) -> float:
 
 
 def _bs_lines(gf: np.ndarray, fs: float) -> tuple[np.ndarray, np.ndarray]:
-    """bs_all and bs_f of ``tfm_series._bs_series`` (the same windows and arithmetic) without the CIR-tap and
-    leave-one-out lines the physics models do not read."""
+    """bs_all and bs_f: the strongest breathing prominence of the subcarrier-pattern components (``breath_components``,
+    PCA on every ``tfm_series.BS_STRIDE``-th subcarrier) on 20 s windows every ``tfm_series.BS_HOP`` s, and its
+    frequency."""
     gf = gf[:, np.isfinite(gf).all(axis=0)]
     W = int(round(BC.WINDOW_SECONDS * fs)); st = int(round(TS.BS_HOP * fs)); n = len(gf)
     a, f = np.full(N, np.nan), np.full(N, np.nan)
@@ -204,9 +169,7 @@ def _bs_lines(gf: np.ndarray, fs: float) -> tuple[np.ndarray, np.ndarray]:
 def series(path: str | Path, t0: float, t1: float, index: mtk.MTKIndex | None = None,
            channels: list[str] | None = None, timings: dict[str, float] | None = None) -> dict[str, Any]:
     """{"S": channel -> (61,) raw series, "T": swing period (s), "swing_a", "swing_ab", "w", "rate_hz"} of [t0, t1) s from the
-    capture's first frame, for ``channels`` (default: every physics channel). ``timings`` collects seconds per stage.
-    The reference arithmetic; the tab computes it with ``backend.tfm_phys_fast.series`` (same values to rounding,
-    checked on every labelled window by scripts/verify_tfm_phys_fast.py)."""
+    capture's first frame, for ``channels`` (default: all 13). ``timings`` collects seconds per stage."""
     want = set(PHYS_CHANNELS if channels is None else channels)
     tm = timings if timings is not None else {}
     clock = [time.perf_counter()]
@@ -241,8 +204,6 @@ def series(path: str | Path, t0: float, t1: float, index: mtk.MTKIndex | None = 
     pk, S["rpm"] = TS._fs_windows(g, fab, fs, 0)
     if "pk_w" in want:
         S["pk_w"] = pk if w == 0 else TS._fs_windows(g - w * sync_average(g, T), fab, fs, 0)[0]
-    if "pk_u" in want:
-        S["pk_u"] = TS._fs_windows(g - sync_average(g, T) + np.nanmean(g, 0), fab, fs, 0)[0]
     lap("FarSense")
     if want & {"g15_res", "u_g15v"}:
         rg = E.direct_path_gated(H, live, nb) / H[:, 0]
@@ -257,30 +218,26 @@ def series(path: str | Path, t0: float, t1: float, index: mtk.MTKIndex | None = 
     bs_all, S["bs_f"] = _bs_lines(gf, fsf)
     if "bs_w" in want:
         S["bs_w"] = bs_all if w == 0 else _bs_lines(gf - w * sync_average(gf, T), fsf)[0]
-    if "bs_u" in want:
-        S["bs_u"] = _bs_lines(gf - sync_average(gf, T) + np.nanmean(gf, 0), fsf)[0]
     lap("breathing lines (bs)")
     span = float(tt[-1] - tt[0]) if len(tt) > 1 else 0.0
     return {"S": S, "T": T / fs, "swing_a": a, "swing_ab": ab, "w": w,
             "rate_hz": (len(tt) - 1) / span if span > 0 else float("nan")}
 
 
-def matrix(S: dict[str, np.ndarray], model: str) -> np.ndarray:
+def matrix(S: dict[str, np.ndarray], model: str = MODEL) -> np.ndarray:
     """The model's (C, 61) raw input, its channels in training order."""
     return np.array([S[c] for c in META["models"][model]["channels"]], dtype=float)
 
 
 # ----------------------------------------------------------------------------------------------- model
-def is_reference(stem: str, room: dict[str, Any], model: str = "seq13pw") -> bool:
-    """Whether ``stem`` is one of the minutes ``model`` calibrates the room with (judged without itself if so)."""
-    if model in _DECK_REF:
-        return stem in _DECK_REF[model][room["fold"]][0]
-    return stem in META["ref_keys"].get(room["calibrated_with"], [])
+def is_reference(stem: str, room: dict[str, Any]) -> bool:
+    """Whether ``stem`` is one of the minutes the room's fold is calibrated with (judged without itself if so)."""
+    return stem in _REF[room["fold"]][0]
 
 
 def calibrate(X: np.ndarray, model: str, room: dict[str, Any], stem: str | None = None) -> np.ndarray:
     """Log on the step channels, then (x - reference median) / (reference MAD shrunk halfway to the fold's pool).
-    ``stem``: the capture judged, so that a reference minute of the final model is judged with the other four."""
+    ``stem``: the capture judged, so that a reference minute is judged with the other four."""
     m = META["models"][model]
     ch = m["channels"]
     x = X.astype(float).copy()
@@ -288,10 +245,7 @@ def calibrate(X: np.ndarray, model: str, room: dict[str, Any], stem: str | None 
     cal = [ch.index(c) for c in m["calibrated_channels"]]
     with np.errstate(invalid="ignore"):
         x[lg] = np.log(np.clip(x[lg], 1e-6, None))
-    if model in _DECK_REF:
-        med, mad = _deck_stats(model, room["fold"], stem)
-    else:
-        med, mad = _REF_STATS[model][room["calibrated_with"]]
+    med, mad = _ref_stats(room["fold"], stem)
     pool = FOLD[model][room["fold"]]["pool"]
     sd = np.exp((1 - 0.5) * np.log(mad) + 0.5 * np.log(pool))
     x[cal] = (x[cal] - med[cal, None]) / sd[cal, None]
@@ -299,31 +253,39 @@ def calibrate(X: np.ndarray, model: str, room: dict[str, Any], stem: str | None 
 
 
 def predict(Z: np.ndarray, avail: np.ndarray, model: str, fold: str) -> dict[str, Any]:
-    """P of the calibrated (C, T) input; ``avail`` = finite in the raw series. The mean of the fold's nets' P over the
-    whole window (the final seq13pw has one net, so P is its P); ``p_seeds`` lists each net's."""
+    """P of the calibrated (C, T) input; ``avail`` = finite in the raw series. One forward of the fold's net over the
+    whole window (the mean over the fold's nets, of which there is one)."""
     f = FOLD[model][fold]
     v = (Z - f["mu"][:, None]) / f["sd"][:, None]
     inp = np.concatenate([np.where(np.isfinite(v), v, 0.0), avail.astype(float)], 0).astype(np.float32).astype(float)
     ps = 1 / (1 + np.exp(-np.array([_forward(P, inp) for P in NETS[model][fold]])))
     p = float(ps.mean())
-    return {"p": p, "label": int(p > THRESHOLD), "p_seeds": [float(q) for q in ps]}
+    return {"p": p, "label": int(p > THRESHOLD)}
 
 
 def judge(X: np.ndarray, model: str, room: dict[str, Any], stem: str | None = None) -> tuple[np.ndarray, dict[str, Any]]:
+    """The calibrated input and ``predict``'s verdict of a raw (C, 61) input in ``room`` (``tfm_model.room_for``)."""
     Z = calibrate(X, model, room, stem)
     return Z, predict(Z, np.isfinite(X), model, room["fold"])
 
 
+def windows_for(duration_s: float) -> list[tuple[float, float]]:
+    """The windows a capture is judged in, in seconds from its first frame: [0, 61) s under 90 s, else one a minute."""
+    if duration_s < 90.0:
+        return [(0.0, af8.WINDOW_SECONDS)]
+    return [(60.0 * w, 60.0 * (w + 1)) for w in range(int(duration_s // 60))]
+
+
 @lru_cache(maxsize=64)
 def _cached(path: str, mtime: float, window: int) -> dict[str, Any]:
-    from backend import af8_explain
+    from backend import tfm_phys_fast
     from backend.tiles import get_index
 
     p = Path(path)
     times = np.asarray(get_index(p).times, dtype=float)
     if times.size < 2:
         raise ValueError("fewer than 2 frames in the capture")
-    wins = af8_explain.windows_for(float(times[-1] - times[0]))
+    wins = windows_for(float(times[-1] - times[0]))
     if not 0 <= window < len(wins):
         raise ValueError(f"window {window} out of range: this capture has {len(wins)}")
     t0, t1 = wins[window]
@@ -331,39 +293,30 @@ def _cached(path: str, mtime: float, window: int) -> dict[str, Any]:
     a = time.perf_counter()
     idx = mtk.MTKIndex(p)
     tm["index"] = time.perf_counter() - a
-    from backend import tfm_phys_fast                 # the same values as series(), faster (board timing)
     s = tfm_phys_fast.series(p, t0, t1, idx, timings=tm)
     room = room_for(p.stem)
     rate = s.get("rate_hz")
+    X = matrix(s["S"])
     out: dict[str, Any] = {"window": int(window), "windows": [[float(u), float(v)] for u, v in wins],
                            "window_s": [float(t0), float(t1)], "channels": PHYS_CHANNELS,
                            "rate_hz": None if rate is None else float(rate), "rate_ok": rate_ok(rate),
-                           "raw": np.array([s["S"][c] for c in PHYS_CHANNELS]), "swing_period_s": float(s["T"]),
-                           "swing_a": s["swing_a"], "swing_ab": s["swing_ab"], "w": s["w"], "room": room,
-                           "models": {}, "calibrated": None, "reference_minute": False}
-    if room is None:
-        out["timings"] = tm
-        return out
-    out["reference_minute"] = is_reference(p.stem, room)
-    cal = {}
-    for m in NEW_MODELS:
+                           "raw": X, "swing_period_s": float(s["T"]), "swing_a": s["swing_a"], "swing_ab": s["swing_ab"],
+                           "w": s["w"], "room": room, "reference": None, "reference_minute": False,
+                           "calibrated": None, "verdict": None}
+    if room is not None:
+        out["reference"] = {"kind": DECK["folds"][room["fold"]]["kind"], "minutes": _REF[room["fold"]][0]}
+        out["reference_minute"] = is_reference(p.stem, room)
         a = time.perf_counter()
-        Z, v = judge(matrix(s["S"], m), m, room, p.stem)
-        tm[f"calibrate + forward {m}"] = time.perf_counter() - a
-        cal.update(dict(zip(META["models"][m]["channels"], Z)))
-        out["models"][m] = {**v, "trained_on": META["models"][m]["folds"][room["fold"]]["trained_on"]}
-    out["calibrated"] = np.array([cal[c] for c in PHYS_CHANNELS])
-    a = time.perf_counter()
-    b = TS.series(p, t0, t1, idx)
-    _, v = judge(b["X"], "seq17", room)
-    tm["base: 17-channel series + judgment"] = time.perf_counter() - a
-    out["models"]["seq17"] = {**v, "trained_on": META["models"]["seq17"]["folds"][room["fold"]]["trained_on"]}
+        Z, v = judge(X, MODEL, room, p.stem)
+        tm["calibrate + forward"] = time.perf_counter() - a
+        out["calibrated"] = Z
+        out["verdict"] = {**v, "trained_on": DECK["folds"][room["fold"]]["trained_on"]}
     out["timings"] = tm
     return out
 
 
 def evaluate(path: str | Path, window: int = 0) -> dict[str, Any]:
-    """Both physics models (and the 17-channel base, same calibration) on one window of the ML tab's windows
-    (``af8_explain.windows_for``). Raises ``ValueError``."""
+    """The final model on one window of a capture (``windows_for``): the raw and calibrated channels, the room, its
+    reference and the verdict. Raises ``ValueError``."""
     p = Path(path)
     return _cached(str(p), p.stat().st_mtime, int(window))

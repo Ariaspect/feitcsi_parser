@@ -9,7 +9,7 @@ import pytest
 
 from backend.batch import decode_frames
 from backend.index import FrameIndex
-from backend.parser import load_capture
+from tests.csikit_reference import load_capture
 
 CAPTURE = Path(__file__).resolve().parent.parent / "captures" / "capture.dat"
 

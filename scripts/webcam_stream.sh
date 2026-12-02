@@ -16,6 +16,13 @@
 #
 # The relay binds loopback on lg, so nothing is exposed to the network -- the
 # ssh tunnel is the only way in, which is also why no auth is built in.
+#
+# RELAY and FFMPEG_REMOTE are paths on lg, not in this repository: RELAY is a
+# plain MJPEG-over-HTTP relay (concatenated JPEGs on stdin, served on
+# 127.0.0.1:8001). scripts/mjpeg_detect_relay.py has the same stdin contract
+# and draws YOLO person boxes, but needs the project venv's python on lg
+# (ultralytics), so it is started as its own docstring shows rather than
+# through RELAY.
 set -uo pipefail
 
 DUR=${1:-}

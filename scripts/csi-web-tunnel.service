@@ -1,7 +1,8 @@
 # Reverse tunnel from the capture laptop to the collection host: lg's 127.0.0.1:18002
 # becomes this laptop's capture web (:8002), so a server on lg can forward
-# /api/capture/* here (CAPTURE_PROXY_URL=http://127.0.0.1:18002) and the Capture
-# tab works from any browser that reaches lg. Without lg, the laptop's own
+# /api/capture/* and /api/realtime/* here (CAPTURE_PROXY_URL=http://127.0.0.1:18002),
+# and the capture controls and the Realtime tab work from any browser that
+# reaches lg. Without lg, the laptop's own
 # http://localhost:8002 keeps working; this tunnel is only for the online case.
 #
 #   cp scripts/csi-web-tunnel.service ~/.config/systemd/user/

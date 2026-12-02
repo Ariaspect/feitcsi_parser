@@ -1,6 +1,6 @@
 """Always-on capture + a judgment every 5 s, on the board (user 2026-11-17, full deployment test).
 
-    python3 -m backend.stream_run --out /var/csi/stream [--model seq15pwu] [--fold scnC] (--install 5 | --ref REF.npz)
+    python3 -m backend.stream_run --out /var/csi/stream [--fold scnC] (--install 5 | --ref REF.npz)
 
 * ``/var/csi/csi_stream.sh`` (the capture script's board side: lock, stimulus, driver arming) streams CSI to this
   process; a reader thread copies it into segment files in ``--segs`` (tmpfs), so the pipe never backs up while a
@@ -12,9 +12,9 @@
 * Calibration: ``--install N`` takes the first N non-overlapping complete minutes as the room's empty reference
   (the room must be empty then), saves them to ``<out>/reference.npz`` and goes on judging with it; ``--ref`` loads a
   saved one. Until a reference exists, lines carry the raw series' summary but no P.
-* The verdict is ``tfm_phys.predict``'s: for seq13pw the final model (one net over the whole window), for seq15pwu the
-  5-seed mean (``p_seeds``). A window whose CSI rate is under ``tfm_phys.MIN_RATE_HZ`` (30 Hz; the training had none)
-  is neither judged nor taken as an install minute: its line carries ``rate_hz`` and ``skipped: "rate"``.
+* The verdict is ``tfm_phys.predict``'s: the final model, one net over the whole window. A window whose CSI rate is
+  under ``tfm_phys.MIN_RATE_HZ`` (30 Hz; the training had none) is neither judged nor taken as an install minute: its
+  line carries ``rate_hz`` and ``skipped: "rate"``.
 """
 
 from __future__ import annotations
@@ -89,10 +89,11 @@ class Spool:
 
 
 def main() -> int:
+    """Stream, judge every ``HOP_S`` and log until SIGTERM / SIGINT / SIGHUP or the stream ends (module docstring)."""
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--segs", type=Path, default=Path("/tmp/csi-stream"))
-    ap.add_argument("--model", default="seq15pwu")
+    ap.add_argument("--model", default=TP.MODEL, choices=[TP.MODEL])
     ap.add_argument("--fold", default="scnC")
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--install", type=int, default=0)
@@ -177,7 +178,7 @@ def main() -> int:
                     tj = time.perf_counter()
                     v = SP.judge(X, ref, a.fold)
                     tm["judge"] = time.perf_counter() - tj
-                    row.update(p=round(v["p"], 5), label=v["label"], p_seeds=[round(q, 5) for q in v["p_seeds"]])
+                    row.update(p=round(v["p"], 5), label=v["label"])
                 row["X"] = np.where(np.isfinite(X), X, np.nan).round(6).tolist() if a.install and ref is None else None
             row["t"] = {k: round(v, 4) for k, v in tm.items()}
             row["t_total"] = round(time.perf_counter() - t0, 4)

@@ -28,8 +28,8 @@ Three measurements say it is the radio rather than the channel:
 Across the same 36 captures, 7.8-72% of 2x1 frames (median 36.9%) sit in a
 non-dominant gain state, and the worst state's shape error has a median of
 3.88 dB. The CSI *ratio* divides the common gain out and is 17x less affected
-(median 0.23 dB), which is why the presence detector never had to care and
-the amplitude panel always did.
+(median 0.23 dB), which is why the models, which read the ratio, never had
+to care and the amplitude panel always did.
 
 **What this corrects and what it leaves alone.** Only ``amplitude``. The ratio
 needs no correction and measuring one there would be measuring noise; the

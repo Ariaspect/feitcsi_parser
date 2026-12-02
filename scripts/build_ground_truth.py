@@ -28,7 +28,6 @@ import glob
 import json
 import os
 import sys
-from datetime import datetime
 
 ENV2_FROM = "20261001"              # first day in env#2; everything before is env#1
 ONE_MINUTE = (45.0, 75.0)           # camera span in seconds that counts as a one-minute capture
@@ -36,7 +35,7 @@ PROTOCOL_FROM = "20260929"          # first day of the one-minute protocol; earl
 CAMERA_OCCUPIED = 0.5               # env#1 label: fraction of camera frames with a person
 CAMERA_PARTIAL = (0.05, 0.95)       # env#1: a fraction strictly inside this band is a person entering/leaving -> use=0
 CAMERA_BLIND = ("20260930", "18:05", "18:25")   # steady detector firing between occupied captures, person out of view
-                                                 # or a link episode -- undecidable (docs/hybrid2.md, held-out section)
+                                                 # or a link episode -- undecidable
 
 # The operator's table. An item is "HH:MM" (one capture) or (first, last, expected_count) with last=None for "to the
 # end of the day". Activities for occupied rows; for empty rows the key names the non-human source.

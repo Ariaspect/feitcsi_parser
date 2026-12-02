@@ -16,8 +16,6 @@ from backend.ratio import (
     correct_ratio_amplitude,
     correct_ratio_phase,
     detect_states,
-    detect_swaps,
-    with_context,
 )
 
 CAPTURE = Path(__file__).resolve().parent.parent / "captures" / "capture.dat"
@@ -30,6 +28,11 @@ def _synthetic(n: int = 40, num_sc: int = 64, seed: int = 0):
     base = 0.05 * k + np.sin(k / 11.0)
     drift = np.cumsum(rng.normal(0, 0.01, size=n))[:, None]
     return np.angle(np.exp(1j * (base[None, :] + drift)))
+
+
+def detect_swaps(ratio_phase: np.ndarray) -> np.ndarray:
+    """The swap half of ``detect_states``: frames whose ratio is inverted relative to the batch's convention."""
+    return detect_states(ratio_phase)[0]
 
 
 # ----------------------------------------------------------------------- #
@@ -480,8 +483,6 @@ def test_rotation_block_is_caught_by_the_phase_anchor():
 
 def test_frequent_rotations_do_not_desynchronise():
     """Rotations are common in real data (~24% of transitions); parity must hold."""
-    from backend.ratio import detect_states
-
     rng = np.random.default_rng(5)
     n = 1200
     phase = _synthetic(n=n, num_sc=64)
@@ -679,18 +680,3 @@ def test_correctors_accept_and_forward_the_reference():
     assert out_phase.dtype == np.float32
     assert np.allclose(out_amp[swap], -amp[swap], atol=1e-4)
     assert np.allclose(out_amp[~swap], amp[~swap], atol=1e-4)
-
-
-def test_with_context_returns_only_the_interior():
-    phase, amp, _, _ = _corrupted_capture(n=800)
-    ref = build_reference(amp[::4], phase[::4])
-    out = with_context(
-        correct_ratio_phase,
-        (phase[300:700], amp[300:700]),
-        lead=50,
-        length=300,
-        reference=ref,
-    )
-    assert out.shape == (300, phase.shape[1])
-    assert np.allclose(out, correct_ratio_phase(phase[300:700], amp[300:700],
-                                                reference=ref)[50:350], equal_nan=True)

@@ -202,7 +202,6 @@ def test_tpi_fills_the_rx_slots_and_rpi_selects_the_plane(tmp_path: Path) -> Non
     path = write(tmp_path, blob)
     idx = MTKIndex(path)
     assert idx.num_rx_arr.tolist() == [2] and idx.num_tx_arr.tolist() == [1]
-    assert idx.mimo_labels() == ["2x1"]
 
     amp, _, _, _ = decode_frames(path, idx, np.array([0]))
     solo = MTKIndex(write(tmp_path, group_records(
@@ -279,7 +278,6 @@ def test_pilots_are_interpolated_and_the_guard_band_is_not(tmp_path: Path) -> No
     amp, _, _, _ = decode_frames(path, idx, np.arange(3))
 
     n = 256
-    k = np.fft.fftfreq(n, 1 / n).astype(int)
     col = lambda kk: n // 2 + kk  # noqa: E731
     for pilot in (11, 39, 75, 103):
         assert np.isfinite(amp[:, col(pilot)]).all(), f"pilot {pilot} left null"
@@ -370,7 +368,8 @@ def test_the_ping_capture_indexes_as_expected() -> None:
     assert idx._scan_end == PING.stat().st_size  # every byte accounted for
     assert idx.num_subcarriers == 256 and idx.bandwidth == "80"
     assert idx.stride is None  # record length varies with bandwidth
-    labels = dict(zip(*np.unique(idx.mimo_labels(), return_counts=True)))
+    modes = [f"{rx}x{tx}" for rx, tx in zip(idx.num_rx_arr, idx.num_tx_arr)]
+    labels = dict(zip(*np.unique(modes, return_counts=True)))
     assert labels == {"2x1": 36, "1x1": 2}
     assert set(idx.source_macs) == {MAC}
     assert idx.times[0] == 0.0 and idx.times[-1] == pytest.approx(28.039)

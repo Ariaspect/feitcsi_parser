@@ -39,7 +39,6 @@ Two consequences follow from that, and both are load-bearing:
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
 from typing import NamedTuple
 
 import numpy as np
@@ -47,10 +46,7 @@ import numpy as np
 __all__ = [
     "Reference",
     "build_reference",
-    "with_context",
     "detect_states",
-    "detect_swaps",
-    "detect_rotations",
     "correct_ratio_phase",
     "correct_ratio_amplitude",
 ]
@@ -208,32 +204,6 @@ def _profile_corr(amplitude: np.ndarray, profile: np.ndarray) -> np.ndarray:
     with np.errstate(invalid="ignore"):
         centred = a - np.nanmean(a, axis=1, keepdims=True)
     return np.nan_to_num(centred) @ profile
-
-
-def _fit(a: np.ndarray, b: np.ndarray) -> tuple[float, float]:
-    """Fit ``a ≈ b + constant`` on the unit circle.
-
-    Returns ``(quality, offset)``: quality is 1.0 when a single constant
-    explains the whole band and 0.0 when the two are unrelated; offset is
-    that constant, in (-pi, pi].
-
-    Quality is deliberately blind to the offset — that is what lets the same
-    score rank the swapped and unswapped hypotheses fairly. The offset is
-    then read separately to decide whether the frame is also pi-rotated.
-    Scoring with the offset folded in would rate a perfectly-explained
-    pi-rotated frame as "unrelated" and hide the rotation entirely.
-    """
-    d = a - b
-    finite = np.isfinite(d)
-    if not finite.any():
-        return 0.0, 0.0
-    m = np.mean(np.exp(1j * d[finite]))
-    return float(np.abs(m)), float(np.angle(m))
-
-
-def _alignment(a: np.ndarray, b: np.ndarray) -> float:
-    """Backwards-compatible alias for the quality half of ``_fit``."""
-    return _fit(a, b)[0]
 
 
 def detect_states(
@@ -406,7 +376,6 @@ def _chain(ratio_phase: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return swap, rot
 
 
-
 def _anchor_to_amplitude(
     ratio_amplitude: np.ndarray | None,
     swap: np.ndarray,
@@ -481,7 +450,6 @@ def _anchor_to_amplitude(
         out = out ^ flipped
 
     return out
-
 
 
 def _anchor_rotation(
@@ -744,36 +712,6 @@ def _refine(
     return swap, rot
 
 
-def detect_rotations(ratio_phase: np.ndarray) -> np.ndarray:
-    """Frames whose ratio is pi-rotated relative to the batch's convention."""
-    return detect_states(ratio_phase)[1]
-
-
-def detect_swaps(ratio_phase: np.ndarray) -> np.ndarray:
-    """Flag frames whose CSI ratio is inverted relative to the run around them.
-
-    *ratio_phase* is ``(n_frames, num_subcarriers)`` wrapped ratio phase, in
-    capture order, ideally already filtered to one transmitter. Returns a
-    bool array of length ``n_frames``.
-
-    Each *transition* between adjacent frames is classified as same-or-
-    flipped, and a frame's flag is the running parity of those decisions.
-    Runs of consecutive swapped frames therefore need no special handling:
-    the parity simply stays toggled until something toggles it back.
-
-    Because parity accumulates, roughly half the frames in a long batch end
-    up flagged even though swaps are individually rare — the flag means
-    "opposite orientation to frame 0", not "anomalous".
-
-    A transition too noisy to call (a dropout, or neighbours from different
-    senders) carries the current orientation forward rather than guessing.
-    The result is majority-normalised so the convention is set by the bulk
-    of the batch rather than by whichever orientation frame 0 happened to
-    have.
-    """
-    return detect_states(ratio_phase)[0]
-
-
 def correct_ratio_phase(
     ratio_phase: np.ndarray,
     ratio_amplitude: np.ndarray | None = None,
@@ -831,24 +769,3 @@ def correct_ratio_amplitude(
     )
     out[flip] = -out[flip]
     return out
-
-
-def with_context(
-    correct: "Callable[..., np.ndarray]",
-    blocks: "Sequence[np.ndarray]",
-    *,
-    lead: int,
-    length: int,
-    **kwargs,
-) -> np.ndarray:
-    """Correct a window that carries context, and return only its interior.
-
-    *blocks* are the metric arrays for ``lead`` frames of leading context,
-    then the ``length`` frames actually wanted, then whatever trailing
-    context was available. Correcting the whole thing and slicing the middle
-    out gives the interior frames the same neighbours they would have had in
-    a full-capture pass, which is what keeps a tile's edge columns from being
-    decided on half the evidence.
-    """
-    corrected = correct(*blocks, **kwargs)
-    return corrected[lead : lead + length]

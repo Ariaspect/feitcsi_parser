@@ -1,12 +1,11 @@
 """Recreation of the inline heredoc run 2026-11-26T11:24:51Z (session fa963124, transcript line 125186) that produced deck p36's PoC column.
-2026-12-01: inputs from this package's laptop/rtp (was the session scratchpad), Korean time set here, and the final deck's
+2026-12-01: inputs from this package's laptop/rtp (was the session scratchpad), times read as Korean time, and the final deck's
 rule added: the 5-s points before 17:06:25 are not scored, as for Ours (the first 5 windows still hold the person who left
 at 17:05:20) -- 45.7 % at 21 dB, the final deck's p36; every point from 17:06:00 gives the 11-26 deck's 48.5 %.
 Usage (repo root): .venv/bin/python <this file>"""
-import json, time, numpy as np, os
-os.environ["TZ"] = "Asia/Seoul"; time.tzset()
+import calendar, json, time, numpy as np, os
 R = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "rtp")
-ts = lambda s: time.mktime(time.strptime("2026-11-23 " + s, "%Y-%m-%d %H:%M:%S"))
+ts = lambda s: calendar.timegm(time.strptime("2026-11-23 " + s, "%Y-%m-%d %H:%M:%S")) - 9 * 3600     # KST
 o = json.load(open(f"{R}/poc_off.json")); T00 = o["st0"] / 1e3 + o["off"]
 def pocfun(fn):
     r = json.load(open(fn)); EVT = np.array([T00 + e["t"] for e in r["events"]]); EVP = np.array([e["kind"] == "+" for e in r["events"]])

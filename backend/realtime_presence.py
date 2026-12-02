@@ -1,17 +1,16 @@
-"""Presence every 5 s on the Realtime tab's stream: seq13pw (13F) and seq15pwu (15F) on the last minute.
+"""The final model's presence every 5 s on the Realtime tab's stream (13F: ``tfm_phys``'s seq13pw on the last minute).
 
 The streaming deployment of 2026-11-17 (``stream_phys``, ``stream_run``), run here on the frames the Realtime monitor
 already reads (its own board stream, or a running capture's file) instead of in a process of its own on the board:
 
 * every frame the monitor reads is decoded once into a ``stream_phys.FrameRing``;
 * every ``HOP_S`` the window ending ``LAG_MS`` before the newest frame -- what a one-minute capture was in training --
-  is judged by both models: ``tfm_phys_fast.series_grid`` + calibration + ``tfm_phys.predict`` (> 0.5: occupied) --
-  13F the final model (one net, seed 0, trained on whole windows with SWA, one forward over the window), 15F the 5-seed
-  mean; a window whose CSI rate is under ``tfm_phys.MIN_RATE_HZ`` (30 Hz, none in training) is neither judged nor taken
-  as an install minute (its row says ``skipped: "rate"``);
+  is judged: ``tfm_phys_fast.series_grid`` + calibration + ``tfm_phys.predict`` (one net over the window, > 0.5:
+  occupied); a window whose CSI rate is under ``tfm_phys.MIN_RATE_HZ`` (30 Hz, none in training) is neither judged nor
+  taken as an install minute (its row says ``skipped: "rate"``);
 * calibration = the room's install reference: the first ``INSTALL_MINUTES`` non-overlapping complete windows after
   "install" is pressed (the room must be empty then), kept in ``REF_PATH`` across restarts;
-* the weights are the ``FOLD`` fold, trained on env1 + env2 only (13F: ``tfm_deck.npz``'s scnC net).
+* the weights are the ``FOLD`` fold, trained on env1 + env2 only (``tfm_deck.npz``'s scnC net).
 
 A judgment equals ``tfm_phys_fast.series`` on a one-minute capture holding the same frames (stream_phys docstring).
 """
@@ -30,15 +29,14 @@ import numpy as np
 
 from . import mtk, stream_phys as SP, tfm_phys as TP, tfm_phys_fast as TF
 
-MODELS = ("seq13pw", "seq15pwu")
-LABELS = {"seq13pw": "13F", "seq15pwu": "15F"}
+MODEL = TP.MODEL
+LABEL = "13F"
 FOLD = "scnC"                        # trained on env1 + env2
-INSTALL_MINUTES = 5                  # fixed5: the room's five install empty minutes
+INSTALL_MINUTES = 5                  # the room's five install empty minutes
 HOP_S = SP.HOP_S
 KEEP_S = 2 * 3600.0
 REF_PATH = Path(os.environ.get("REALTIME_REF", str(Path.home() / ".cache" / "csi-realtime" / "reference.npz")))
-# both models' channels from one series: each channel is computed on its own, the set only decides which are
-CHANNELS = sorted({c for m in MODELS for c in TP.META["models"][m]["channels"]})
+CHANNELS = list(TP.META["models"][MODEL]["channels"])
 
 
 class PresenceJudge:
@@ -51,7 +49,7 @@ class PresenceJudge:
         self._thread: threading.Thread | None = None
         self.ring = SP.FrameRing()
         self.offset: float | None = None      # wall clock - board clock (s), from the monitor
-        self.refs: dict[str, SP.Reference] | None = None
+        self.ref: SP.Reference | None = None
         self.ref_info: dict[str, Any] | None = None
         self.installing = False
         self._install: list[np.ndarray] = []  # (C, 61) per install minute, CHANNELS order
@@ -70,16 +68,14 @@ class PresenceJudge:
             z = np.load(self.ref_path, allow_pickle=False)
             ch = [str(c) for c in z["channels"]]
             M = np.asarray(z["minutes"], float)
-            self._set_refs(M, ch, [float(v) for v in z["first_wall"]], float(z["saved"]))
+            self._set_ref(M, ch, [float(v) for v in z["first_wall"]], float(z["saved"]))
         except (OSError, KeyError, ValueError) as exc:
             self.detail = f"saved reference unreadable ({exc}); install a new one"
 
-    def _set_refs(self, M: np.ndarray, ch: list[str], first_wall: list[float], saved: float) -> None:
-        refs = {}
-        for m in MODELS:
-            rows = [ch.index(c) for c in TP.META["models"][m]["channels"]]
-            refs[m] = SP.Reference(m, [X[rows] for X in M])
-        self.refs = refs
+    def _set_ref(self, M: np.ndarray, ch: list[str], first_wall: list[float], saved: float) -> None:
+        """The reference from install minutes ``M`` (n, len(ch), 61), rows picked by channel name."""
+        rows = [ch.index(c) for c in CHANNELS]
+        self.ref = SP.Reference(MODEL, [X[rows] for X in M])
         self.ref_info = {"minutes": int(M.shape[0]), "first_wall": first_wall, "saved": saved,
                          "path": str(self.ref_path)}
 
@@ -93,6 +89,7 @@ class PresenceJudge:
             self._install_end = None if last is None else last + 1
 
     def cancel_install(self) -> None:
+        """Stop collecting a new install reference; the one in force, if any, stays."""
         with self._lock:
             self.installing = False
             self._install, self._install_first, self._install_end = [], [], None
@@ -114,6 +111,7 @@ class PresenceJudge:
 
     # ------------------------------------------------------------------ loop
     def start(self) -> None:
+        """Start the judging thread (one judgment every ``HOP_S``)."""
         if self._thread is not None and self._thread.is_alive():
             return
         self._stop.clear()
@@ -121,6 +119,7 @@ class PresenceJudge:
         self._thread.start()
 
     def stop(self) -> None:
+        """Stop the judging thread."""
         self._stop.set()
         if self._thread is not None:
             self._thread.join(timeout=20)
@@ -161,7 +160,7 @@ class PresenceJudge:
         if s is None:
             self.detail = "window not finite once resampled; skipped"
             return None
-        X = np.array([s["S"][c] for c in CHANNELS], dtype=float)      # TP.matrix's rows, both models' channels
+        X = TP.matrix(s["S"], MODEL)
         first = int(G["first_stamp"])
         end_wall = (first / 1e3 + SP.WINDOW_S + off) if off is not None else time.time()
         row: dict[str, Any] = {"t": round(end_wall, 3), "first_stamp": first, "frames": int(G["frames"]),
@@ -183,35 +182,35 @@ class PresenceJudge:
                     np.savez(tmp, minutes=M, channels=np.array(CHANNELS), first_wall=np.array(self._install_first),
                              saved=saved, fold=FOLD)
                     tmp.replace(self.ref_path)
-                    self._set_refs(M, CHANNELS, list(self._install_first), saved)
+                    self._set_ref(M, CHANNELS, list(self._install_first), saved)
                     self.installing = False
                     self._install, self._install_first = [], []
                     row["reference_saved"] = True
-            refs = self.refs
-        if refs is not None and usable:
-            for m in MODELS:
-                v = SP.judge(X[[CHANNELS.index(c) for c in TP.META["models"][m]["channels"]]], refs[m], FOLD)
-                row[m] = round(float(v["p"]), 5)
+            ref = self.ref
+        if ref is not None and usable:
+            row["p"] = round(float(SP.judge(X, ref, FOLD)["p"]), 5)
         tm["total"] = time.perf_counter() - c0
         row["compute_s"] = round(tm["total"], 3)
         with self._lock:
             self.rows.append(row)
             while self.rows and self.rows[0]["t"] < time.time() - KEEP_S:
                 self.rows.popleft()
-            self.detail = ("no reference yet: install one with the room empty" if refs is None else "judging" if usable else
+            self.detail = ("no reference yet: install one with the room empty" if ref is None else "judging" if usable else
                            f"CSI rate {s['rate_hz']:.1f} Hz is under {TP.MIN_RATE_HZ:.0f} Hz: window not judged")
         return row
 
     # ------------------------------------------------------------------ out
     def status(self, since: float, window_s: float) -> dict[str, Any]:
+        """The judgments since ``since`` (at most the last ``window_s``), the reference and the state."""
         with self._lock:
             lo = max(float(since), time.time() - float(window_s))
             rows = [r for r in self.rows if r["t"] > lo]
             cs = [r["compute_s"] for r in self.rows if r["t"] > time.time() - 600]
             return {
-                "models": [{"key": m, "label": LABELS[m]} for m in MODELS],
+                "model": MODEL,
+                "label": LABEL,
                 "fold": FOLD,
-                "trained_on": TP.META["models"][MODELS[0]]["folds"][FOLD]["trained_on"],
+                "trained_on": TP.DECK["folds"][FOLD]["trained_on"],
                 "threshold": TP.THRESHOLD,
                 "hop_s": HOP_S,
                 "window_s": SP.WINDOW_S,

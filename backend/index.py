@@ -119,10 +119,6 @@ def _compute_timestamps(ftm: np.ndarray, mu: np.ndarray) -> np.ndarray:
     return times
 
 
-def _mimo_label(num_rx: int, num_tx: int) -> str:
-    return f"{num_rx}x{num_tx}"
-
-
 def parse_mac_filter(value: str | None) -> str | None:
     """Parse a source MAC filter, or None for 'all'/blank.
 
@@ -165,13 +161,6 @@ class FrameIndex:
         self.path = Path(path)
         self._scan_end: int = 0  # byte offset past the last complete frame
         self._scan_full()
-
-    def mimo_labels(self) -> list[str]:
-        """Per-frame MIMO labels like '2x1', '2x2'."""
-        return [
-            _mimo_label(int(rx), int(tx))
-            for rx, tx in zip(self.num_rx_arr, self.num_tx_arr)
-        ]
 
     def filter_mask(
         self,
@@ -392,7 +381,6 @@ class FrameIndex:
 
         # Truncation: file shrank below the end of the last scanned frame.
         if size < self._scan_end:
-            old_count = self.count
             self._scan_full()
             return self.count  # caller compares with old decoded_count
 

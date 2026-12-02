@@ -1,6 +1,7 @@
 """Print the final deck's numbers from this package's verdict files (2026-11-30, the whole-window + SWA model, seed 0):
 1 min from lg/results/final60 (values.py, the deck's scoring rules; the verdict column is p_base = one forward over the
-61-s window), 30 s from lg/results/final30 (gen30.v30's rules on p_base), delays from delays_60.csv / delays_30.csv.
+61-s window), 30 s from lg/results/final30 (gen30.v30's rules on p_base), the entry / exit delays from delays_60.csv /
+delays_30.csv (written by delays.py from the same rows).
 Usage (repo root, the repo .venv): TZ=Asia/Seoul python experiments/final_window_swa_20261130/laptop/deck/print_values.py"""
 import sys
 from pathlib import Path
@@ -40,3 +41,6 @@ d = pd.read_csv(R30 / "scn30_D.csv"); b = d.t.to_numpy(); a = b - 30; m = (a >= 
 iv = lambda L_: [(VV.ts(x), VV.ts(y)) for x, y in L_]
 occ, fan = ov(iv(VV.DOCC), a[m], b[m]), ov(iv(VV.DFAN), a[m], b[m]); ok = (d.p_base.to_numpy()[m] > .5) == occ
 print(f"30 s Day 2: KPI#1 {P(100 * ok[~fan].mean())}, KPI#2 {P(100 * ok[fan].mean())}, 전체 {P(100 * ok.mean())}")
+for dd in ("60", "30"):
+    print(f"delays, {dd} s model (s):")
+    print(pd.read_csv(HERE / f"delays_{dd}.csv").to_string(index=False))

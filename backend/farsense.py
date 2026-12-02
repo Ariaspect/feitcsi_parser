@@ -15,9 +15,9 @@ The pipeline, in the paper's order:
    same receiver oscillator, so the random per-packet phase divides out.
 2. **Motion gate** (Sec. 6.2): windows with large motion are excluded. The
    paper feeds the ratio to the speed-spectrum estimator of Li et al. 2018;
-   this uses the fractional-motion level ``backend.presence`` already
-   thresholds, at the same default. A stand-in, and the one part that is not
-   a copy.
+   this uses the fractional-motion level (``presence.fractional_motion``)
+   against ``MOTION_FRAC_HI``. A stand-in, and the one part that is not a
+   copy.
 3. **Savitzky-Golay smoothing** of each subcarrier's ratio (Sec. 6.2). The
    paper gives neither window nor order; see ``SAVGOL_SECONDS``.
 4. **Projection with maximal periodicity** (Sec. 5.2, 6.3): for each
@@ -48,14 +48,14 @@ high-pass before smoothing (``highpass_hz``) and a floor on the normalised
 autocorrelation peak below which no rate is reported (``min_peak``).
 
 Everything here works on a uniform complex grid ``(n_samples, n_subcarriers)``
-at ``fs`` Hz, as ``backend.tiles._presence_grid`` produces it.
+at ``fs`` Hz (``af8.resample``'s). The final model's ``pk_w`` and ``rpm``
+channels are this sweep: ``tfm_series._fs_windows`` runs ``prepare`` and
+``_run`` with the model's settings, and ``tfm_phys_fast.farsense_pk`` computes
+the same values faster.
 """
 
 from __future__ import annotations
 
-from collections import OrderedDict
-from pathlib import Path
-from threading import Lock
 from typing import Any
 
 import numpy as np
@@ -77,16 +77,14 @@ N_THETA = 200                 # the paper uses 100; set 2026-09-22
 # zero-padding".
 FFT_SIZE = 8192
 # Sec. 6.4.2: "include those sub-carriers whose BNR is larger than 0.7 * eps".
-BNR_KEEP_FRACTION = 0.65      # the paper uses 0.7; 0.6 then 0.65 on 2026-09-22 (docs/hybrid.md keep sweep)
+BNR_KEEP_FRACTION = 0.65      # the paper uses 0.7; 0.6 then 0.65 on 2026-09-22 (keep-fraction sweep)
 # Sec. 6.2 names the Savitzky-Golay filter and nothing else. Half a second of
 # cubic fit keeps a 0.6 Hz breath (the top of the band) essentially intact
 # while taking out per-packet scatter; at the paper's 100 Hz that is a
 # 51-sample window, a common choice in their group's later code.
 SAVGOL_SECONDS = 1.0          # was 0.5; set 2026-09-22
-MIN_PEAK = 0.2                # normalised ACF peak below which no rate is reported; the paper has no such gate
 SAVGOL_ORDER = 3
-# The gate's threshold, shared with backend.presence.DEFAULT_MOTION_FRAC_HI so
-# "large motion" means the same thing on both tabs.
+# The gate's threshold on the fractional-motion level.
 MOTION_FRAC_HI = 0.25
 # A window more than this fraction interpolated across a dropout reports
 # nothing, as everywhere else in the backend.
@@ -98,8 +96,8 @@ def savgol(x: np.ndarray, window: int, order: int) -> np.ndarray:
     """Savitzky-Golay smoothing along axis 0, ``scipy.signal.savgol_filter``'s
     ``mode="interp"`` in NumPy alone.
 
-    Here so the FarSense sweep runs where scipy does not -- the LG board, for
-    ``backend.hybrid2_calc`` -- and it reproduces scipy's construction rather
+    Here so the FarSense sweep runs where scipy does not -- the LG board --
+    and it reproduces scipy's construction rather
     than approximating it. Inside, each sample is the least-squares fit of an
     ``order`` polynomial to the ``window`` samples centred on it, evaluated at
     the centre: one fixed weight vector, applied as a sliding dot product. The
@@ -363,7 +361,8 @@ def first_peak(
     rule returns for a minute at a time (20260917_202029: reported 32-33 rpm
     at the shortest lag while the spectrum held a steady 15-18 rpm line;
     the first positive maximum reads +0.44 there and empties stay at 0.1).
-    The paper's rule is the default; the hybrid detector uses this one.
+    The paper's rule is the default; the final model's ``pk_w`` / ``rpm``
+    use this one (``positive_only=True``).
 
     ``lag_refined`` fits a parabola through the peak and its neighbours,
     after dividing the three by the biased estimator's ``1 - k/N`` envelope.
@@ -500,7 +499,7 @@ def prepare(
     smooth = smooth_ratio(
         highpass(raw, fs, highpass_hz), fs, seconds=savgol_seconds, order=savgol_order
     )
-    # Gate on the raw ratio, as the presence tab does; smoothing would only
+    # Gate on the raw ratio; smoothing would only
     # soften the very steps the gate is looking for.
     frac = fractional_motion(raw)
     starts = np.arange(0, n_samples - win + 1, hop)
@@ -616,68 +615,6 @@ def window_step(
     return out
 
 
-def farsense_windows(
-    ratio: np.ndarray,
-    fs: float,
-    *,
-    fabricated: np.ndarray | None = None,
-    window_seconds: float = WINDOW_SECONDS,
-    hop_seconds: float = HOP_SECONDS,
-    band_rpm: tuple[float, float] = RATE_BAND_RPM,
-    n_theta: int = N_THETA,
-    fft_size: int = FFT_SIZE,
-    keep_fraction: float = BNR_KEEP_FRACTION,
-    savgol_seconds: float = SAVGOL_SECONDS,
-    savgol_order: int = SAVGOL_ORDER,
-    highpass_hz: float = 0.0,
-    motion_frac_hi: float = MOTION_FRAC_HI,
-    max_gap_fraction: float = MAX_GAP_FRACTION,
-    min_peak: float = 0.0,
-    detail_index: int | None = None,
-) -> dict[str, Any]:
-    """The whole pipeline over a uniform grid, one result per window.
-
-    ``rpm`` is reported for every stationary window that has an in-band
-    autocorrelation peak -- the paper displays the rate whenever the target is
-    stationary and offers no confidence beyond that. ``acf_peak`` (the height
-    of the peak, in units of summed BNR), ``acf_peak_norm`` (the same in
-    -1..1) and ``bnr_max`` are reported so a reader can judge; ``min_peak``
-    blanks rates whose normalised peak is below it, and defaults to the
-    paper's behaviour of blanking nothing.
-
-    ``detail_index`` asks for one window in full: its best subcarrier's I/Q
-    trajectory, every subcarrier's pattern and BNR, the combined
-    autocorrelation and where the peak was read.
-    """
-    prep = prepare(
-        ratio, fs,
-        fabricated=fabricated, window_seconds=window_seconds, hop_seconds=hop_seconds,
-        band_rpm=band_rpm, savgol_seconds=savgol_seconds, savgol_order=savgol_order,
-        highpass_hz=highpass_hz,
-    )
-    step = dict(
-        n_theta=n_theta, fft_size=fft_size, keep_fraction=keep_fraction,
-        motion_frac_hi=motion_frac_hi, max_gap_fraction=max_gap_fraction,
-        min_peak=min_peak,
-    )
-    result = _run(prep, step, detail_index)
-    result["params"] = {
-        "window_seconds": float(window_seconds),
-        "hop_seconds": float(hop_seconds),
-        "band_rpm": (float(band_rpm[0]), float(band_rpm[1])),
-        "n_theta": int(n_theta),
-        "fft_size": int(fft_size),
-        "keep_fraction": float(keep_fraction),
-        "savgol_seconds": float(savgol_seconds),
-        "savgol_order": int(savgol_order),
-        "highpass_hz": float(highpass_hz),
-        "motion_frac_hi": float(motion_frac_hi),
-        "max_gap_fraction": float(max_gap_fraction),
-        "min_peak": float(min_peak),
-    }
-    return result
-
-
 def _run(prep: dict[str, Any], step: dict[str, Any], detail_index: int | None) -> dict[str, Any]:
     """Every window of a prepared grid, assembled into series."""
     fs = prep["fs"]
@@ -753,126 +690,3 @@ def _run(prep: dict[str, Any], step: dict[str, Any], detail_index: int | None) -
 # --------------------------------------------------------------------------- #
 #  Over a capture                                                              #
 # --------------------------------------------------------------------------- #
-
-# The sweep over a five-minute capture costs a few seconds; a click on the
-# tab asking for one window in full must not cost that again. The prepared
-# grid and the series are kept for the last few (capture, range, parameter)
-# combinations, and a detail request re-extracts one window from them.
-_CACHE_SIZE = 6
-_cache: OrderedDict[tuple, tuple[dict[str, Any], dict[str, Any], dict[str, Any]]] = OrderedDict()
-_cache_lock = Lock()
-
-
-def reset_cache() -> None:
-    with _cache_lock:
-        _cache.clear()
-
-
-def compute_farsense(
-    path: Path,
-    t0: float,
-    t1: float,
-    *,
-    mimo: tuple[int, int] | None = None,
-    source_mac: str | None = None,
-    interpolate: bool = True,
-    detail_t: float | None = None,
-    window_seconds: float = WINDOW_SECONDS,
-    hop_seconds: float = HOP_SECONDS,
-    band_rpm: tuple[float, float] = RATE_BAND_RPM,
-    n_theta: int = N_THETA,
-    fft_size: int = FFT_SIZE,
-    keep_fraction: float = BNR_KEEP_FRACTION,
-    savgol_seconds: float = SAVGOL_SECONDS,
-    savgol_order: int = SAVGOL_ORDER,
-    highpass_hz: float = 0.0,
-    motion_frac_hi: float = MOTION_FRAC_HI,
-    max_gap_fraction: float = MAX_GAP_FRACTION,
-    min_peak: float = 0.0,
-) -> dict[str, Any]:
-    """Decode a capture range onto the uniform ratio grid and run the pipeline.
-
-    Same decode as the presence and Doppler panels -- ``tiles._presence_grid``
-    -- so a dropout, a MIMO filter or the interpolation choice mean the same
-    thing on this tab as on every other. Window centres and the pattern's
-    time axis come back on the capture's own clock.
-
-    ``detail_t`` names a time in seconds; the window whose centre is nearest
-    is returned in full under ``detail``.
-    """
-    from backend.tiles import _presence_grid
-
-    path = Path(path)
-    st = path.stat()
-    key = (
-        str(path.resolve()), st.st_size, st.st_mtime_ns, float(t0), float(t1),
-        mimo, source_mac, bool(interpolate),
-        float(window_seconds), float(hop_seconds), tuple(float(v) for v in band_rpm),
-        int(n_theta), int(fft_size), float(keep_fraction), float(savgol_seconds),
-        int(savgol_order), float(highpass_hz), float(motion_frac_hi),
-        float(max_gap_fraction), float(min_peak),
-    )
-    with _cache_lock:
-        hit = _cache.get(key)
-        if hit is not None:
-            _cache.move_to_end(key)
-
-    if hit is None:
-        grid, fabricated, fs, grid_times, times, times_all, n_no_ratio = _presence_grid(
-            path, t0, t1, mimo=mimo, source_mac=source_mac, interpolate=interpolate,
-        )
-        prep = prepare(
-            grid, fs,
-            fabricated=fabricated, window_seconds=window_seconds, hop_seconds=hop_seconds,
-            band_rpm=band_rpm, savgol_seconds=savgol_seconds, savgol_order=savgol_order,
-            highpass_hz=highpass_hz,
-        )
-        step = dict(
-            n_theta=n_theta, fft_size=fft_size, keep_fraction=keep_fraction,
-            motion_frac_hi=motion_frac_hi, max_gap_fraction=max_gap_fraction,
-            min_peak=min_peak,
-        )
-        series = _run(prep, step, None)
-        origin = float(grid_times[0])
-        series["time_s"] = origin + series["time_s"]
-        series["pattern_t"] = origin + series["pattern_t"]
-        series["frames_used"] = int(times.size)
-        series["frames_without_ratio"] = int(n_no_ratio)
-        series["t_min"] = float(times_all[0]) if times_all.size else 0.0
-        series["t_max"] = float(times_all[-1]) if times_all.size else 0.0
-        series["origin"] = origin
-        series["params"] = {
-            "window_seconds": float(window_seconds),
-            "hop_seconds": float(hop_seconds),
-            "band_rpm": (float(band_rpm[0]), float(band_rpm[1])),
-            "n_theta": int(n_theta),
-            "fft_size": int(fft_size),
-            "keep_fraction": float(keep_fraction),
-            "savgol_seconds": float(savgol_seconds),
-            "savgol_order": int(savgol_order),
-            "highpass_hz": float(highpass_hz),
-            "motion_frac_hi": float(motion_frac_hi),
-            "max_gap_fraction": float(max_gap_fraction),
-            "min_peak": float(min_peak),
-        }
-        hit = (prep, step, series)
-        with _cache_lock:
-            _cache[key] = hit
-            while len(_cache) > _CACHE_SIZE:
-                _cache.popitem(last=False)
-
-    prep, step, series = hit
-    result = dict(series)
-    result["detail"] = None
-    if detail_t is not None and series["time_s"].size:
-        idx = int(np.argmin(np.abs(series["time_s"] - float(detail_t))))
-        w = window_step(prep, idx, detail=True, **step)
-        d = w["detail"]
-        if d is not None:
-            origin = series["origin"]
-            d = dict(d)
-            d["t_s"] = origin + d["t_s"]
-            d["start_s"] = origin + d["start_s"]
-            result["detail"] = d
-    result.pop("origin", None)
-    return result

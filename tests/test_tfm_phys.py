@@ -1,12 +1,12 @@
-"""Tests for backend.tfm_phys (the Physics tab): seq13pw / seq15pwu and the 17-channel base under the install
-calibration, with the weights of scripts/fit_tfm_phys.py (the 2026-11-12 deployment, ``legacy``), and the final model
-that replaces seq13pw by default (one net, seed 0, trained on whole windows with SWA, one P per window, a 30 Hz rate
-floor; backend/tfm_deck.npz)."""
+"""Tests for backend.tfm_phys (the Physics tab, the Realtime tab and the board): the final model of the final deck --
+seq13pw, one net per fold (seed 0, trained on whole 61-s windows with SWA, one P per window), a 30 Hz rate floor;
+backend/tfm_deck.npz -- against the deck's own rows (experiments/final_window_swa_20261130/lg/results/final60), and
+the board-speed series (backend.tfm_phys_fast) against the reference arithmetic."""
 
 from __future__ import annotations
 
-import importlib
 import json
+import pickle
 from pathlib import Path
 
 import numpy as np
@@ -16,78 +16,60 @@ import pytest
 from backend import tfm_model, tfm_phys as TP, tfm_series as TS
 
 ROOT = Path(__file__).resolve().parents[1]
+CAPTURES = ROOT / "captures"
 META = json.loads((ROOT / "backend" / "tfm_phys.json").read_text())
-DECK_ROWS = ROOT / "experiments" / "final_window_swa_20261130" / "lg" / "results" / "final60" / "loeo_rows.csv"
-DECK30 = ROOT / "experiments" / "final_window_swa_20261130" / "models" / "tfm_deck30.npz"
-
-
-@pytest.fixture
-def legacy(monkeypatch: pytest.MonkeyPatch):
-    """tfm_phys reloaded as the 2026-11-12 deployment (TFM_PHYS_MODELS=legacy), then back to the default."""
-    monkeypatch.setenv("TFM_PHYS_MODELS", "legacy")
-    importlib.reload(TP)
-    yield TP
-    monkeypatch.delenv("TFM_PHYS_MODELS")
-    importlib.reload(TP)
+FINAL = ROOT / "experiments" / "final_window_swa_20261130"
+DECK_ROWS = FINAL / "lg" / "results" / "final60" / "loeo_rows.csv"
+SCN_C = FINAL / "lg" / "results" / "final60" / "scn_C.csv"
+# raw series of the env2 minutes of 10-30 / 11-02, as the final model's training read them (rows: phys_channels)
+ENV2_SERIES = FINAL / "lg" / "inputs" / "data" / "cy_env2_extra_series.pkl"
+DECK30 = FINAL / "models" / "tfm_deck30.npz"
 SEQ13PW = ["s025", "s2", "lgrow", "g15_res", "sT", "u_g15v", "pk_w", "bs_w", "rpm", "bs_f", "plf_res", "plf_g", "swing_ab"]
 
 
-def _grid(rows: list) -> np.ndarray:
-    return np.array([[np.nan if v is None else v for v in r] for r in rows], dtype=float)
+def _deck_rows() -> pd.DataFrame:
+    return pd.read_csv(DECK_ROWS, dtype={"stem": str}).set_index("stem")
 
 
-def test_channel_sets_are_the_studys() -> None:
-    m = META["models"]
-    assert m["seq13pw"]["channels"] == SEQ13PW
-    assert m["seq15pwu"]["channels"] == SEQ13PW + ["pk_u", "bs_u"]
-    assert m["seq17"]["channels"] == list(TS.CH)
-    never = {"lgrow", "swing_ab", "rpm", "bs_f", "plf_res", "plf_g"}
-    for name in TP.NEW_MODELS:
-        assert never.isdisjoint(m[name]["calibrated_channels"])
-        assert set(m[name]["log_channels"]) == {"s025", "s2", "g15_res", "sT", "u_g15v"}
-    assert TP.PHYS_CHANNELS == SEQ13PW + ["pk_u", "bs_u"]
+def _raw_reference_minute(fold: str, i: int) -> np.ndarray:
+    """The fold's i-th reference minute as a raw (C, 61) input: tfm_deck.npz keeps them with the log channels logged."""
+    m = META["models"][TP.MODEL]
+    X = TP._REF[fold][1][i].copy()
+    lg = [m["channels"].index(c) for c in m["log_channels"]]
+    X[lg] = np.exp(X[lg])
+    return X
 
 
-def test_folds_never_see_the_judged_room(legacy) -> None:
-    for name in TP.MODELS:
-        for f, d in META["models"][name]["folds"].items():
-            assert len(TP.NETS[name][f]) == 5
-            assert f not in d["trained_on"]
-        assert META["models"][name]["folds"]["scnC"] == {**META["models"][name]["folds"]["scnC"],
-                                                         "trained_on": ["env1", "env2"], "calibrated_with": "env3-1"}
-    assert all(len(k) == 5 for k in META["ref_keys"].values())
+def _local_stems(per_room: int = 1) -> list[str]:
+    """Deck rows whose capture is on this machine, ``per_room`` per environment room."""
+    rows = _deck_rows()
+    have = rows[[(CAPTURES / f"{s}.bin").exists() for s in rows.index]]
+    stems = [s for _, g in have.groupby("room") for s in g.index[:per_room]]
+    if not stems:
+        pytest.skip("no capture of the deck's rows on this machine")
+    return stems
 
 
-def test_reproduces_the_benchmarks_probabilities(legacy) -> None:
-    for row in META["check"]:
-        room = tfm_model.room_for(row["stem"])
-        assert room["fold"] == row["fold"]
-        S = dict(zip(TP.PHYS_CHANNELS, _grid(row["phys"])))
-        for name in TP.MODELS:
-            X = _grid(row["base"]) if name == "seq17" else TP.matrix(S, name)
-            v = TP.judge(X, name, room)[1]
-            assert v["p"] == pytest.approx(row["p"][name], abs=1e-9)
-            assert v["label"] == int(v["p"] > 0.5) and len(v["p_seeds"]) == 5
-
-
-def test_a_calibration_minute_is_flagged(legacy) -> None:
-    ref = [r for r in META["check"] if r["reference"]]
-    assert ref and TP.is_reference(ref[0]["stem"], tfm_model.room_for(ref[0]["stem"]))
-    other = [r for r in META["check"] if not r["reference"] and r["fold"] != "scnC"][0]
-    assert not TP.is_reference(other["stem"], tfm_model.room_for(other["stem"]))
-
-
-def test_the_final_model_replaces_seq13pw_only() -> None:
-    deck = json.loads((ROOT / "backend" / "tfm_deck.json").read_text())
-    assert not TP.LEGACY and deck["model"] == "seq13pw" and deck["seed"] == 0
-    assert TP.VERDICT == {"seq13pw": deck["verdict"]} and deck["verdict"]["rule"] == "window"
+# ------------------------------------------------------------------ the model
+def test_the_model_is_the_decks() -> None:
+    deck = TP.DECK
+    assert TP.MODEL == deck["model"] == "seq13pw" and deck["seed"] == 0
+    assert deck["verdict"] == {"rule": "window", "threshold": 0.5, "min_rate_hz": 30.0} and TP.THRESHOLD == 0.5
     assert deck["training"]["crop"] is None and deck["training"]["swa_epochs"] == [13, 25]
-    for f, d in deck["folds"].items():
-        assert len(TP.NETS["seq13pw"][f]) == 1 and f not in d["trained_on"] and len(d["ref_keys"]) == 5
-        assert d["trained_on"] == META["models"]["seq13pw"]["folds"][f]["trained_on"]
-    assert deck["folds"]["scnC"]["ref_keys"] == META["ref_keys"]["env3-1"]       # scenarios: the install minutes
-    for name in ("seq15pwu", "seq17"):
-        assert all(len(v) == 5 for v in TP.NETS[name].values())
+    m = META["models"][TP.MODEL]
+    assert m["channels"] == deck["channels"] == TP.PHYS_CHANNELS == SEQ13PW
+    assert META["phys_channels"][:13] == SEQ13PW               # the row order of the training caches
+    assert {"lgrow", "swing_ab", "rpm", "bs_f", "plf_res", "plf_g"}.isdisjoint(m["calibrated_channels"])
+    assert set(m["log_channels"]) == {"s025", "s2", "g15_res", "sT", "u_g15v"}
+
+
+def test_folds_never_see_the_judged_room() -> None:
+    for f, d in TP.DECK["folds"].items():
+        assert len(TP.NETS[TP.MODEL][f]) == 1 and f not in d["trained_on"]
+        assert TP._REF[f][0] == d["ref_keys"] and TP._REF[f][1].shape == (5, len(SEQ13PW), TS.N)
+    scnc = TP.DECK["folds"]["scnC"]
+    assert scnc["trained_on"] == ["env1", "env2"] and scnc["ref_keys"] == META["ref_keys"]["env3-1"]   # install minutes
+    assert tfm_model.room_for(tfm_model.SCNC_STEM)["fold"] == "scnC"
 
 
 def test_the_rate_floor_is_the_trainings() -> None:
@@ -111,38 +93,41 @@ def test_the_30s_model_is_the_same_recipe_on_31_tokens() -> None:
         assert np.isfinite(tfm_model.forward(P, np.zeros((P["inp_w"].shape[1], 31))))
 
 
-def test_final_model_reproduces_the_decks_p() -> None:
-    """The check rows' raw channels through tfm_phys.judge vs the final deck's P of the same minutes (one net over the
-    whole window); a reference minute is judged with the other four."""
-    deck = pd.read_csv(DECK_ROWS, dtype={"stem": str}).set_index("stem")
-    rows = [r for r in META["check"] if r["stem"] in deck.index]
-    assert len(rows) == 4
-    for row in rows:
-        room = tfm_model.room_for(row["stem"])
-        X = TP.matrix(dict(zip(TP.PHYS_CHANNELS, _grid(row["phys"]))), "seq13pw")
-        _, v = TP.judge(X, "seq13pw", room, row["stem"])
-        assert v["p"] == pytest.approx(deck.loc[row["stem"], "p_base"], abs=1e-6)
-        assert v["label"] == int(v["p"] > 0.5) and v["p_seeds"] == [v["p"]]
+def test_reproduces_the_decks_p() -> None:
+    """The training's own raw series of env2 minutes through tfm_phys.judge vs the deck's P of the same minutes."""
+    deck = _deck_rows()
+    rows = [r for r in pickle.loads(ENV2_SERIES.read_bytes())[60] if r["stem"] in deck.index]
+    assert len(rows) > 40
+    for r in rows:
+        room = tfm_model.room_for(r["stem"])
+        assert room["fold"] == "env2"
+        X = TP.matrix(dict(zip(META["phys_channels"], r["X"])))
+        _, v = TP.judge(X, TP.MODEL, room, r["stem"])
+        assert v["p"] == pytest.approx(deck.loc[r["stem"], "p_base"], abs=1e-6), r["stem"]
+        assert v["label"] == int(v["p"] > 0.5)
 
 
-def test_a_final_reference_minute_is_judged_without_itself() -> None:
+def test_a_reference_minute_is_judged_with_the_other_four() -> None:
+    """Each environment fold's reference minutes (label-free low-P5 picks) reproduce the deck's P only when the minute
+    itself is left out of the reference statistics."""
+    deck = _deck_rows()
+    checked = 0
+    for fold in ("env1", "env2", "env3", "env3-1"):
+        for i, stem in enumerate(TP._REF[fold][0]):
+            if stem not in deck.index:
+                continue
+            assert deck.loc[stem, "pick"]
+            room = tfm_model.room_for(stem)
+            assert room["fold"] == fold and TP.is_reference(stem, room)
+            X = _raw_reference_minute(fold, i)
+            assert TP.judge(X, TP.MODEL, room, stem)[1]["p"] == pytest.approx(deck.loc[stem, "p_base"], abs=1e-6)
+            loo, full = TP._ref_stats(fold, stem), TP._ref_stats(fold, None)
+            assert not np.allclose(loo[0], full[0], equal_nan=True)
+            checked += 1
+    assert checked >= 15
     room = tfm_model.room_for("20261012_221025")
-    assert room["fold"] == "env1" and TP.is_reference("20261013_033804", room)
-    assert not TP.is_reference("20261013_030002", room)            # a legacy install minute is not the final reference
-    full, loo = TP._deck_stats("seq13pw", "env1", None), TP._deck_stats("seq13pw", "env1", "20261013_033804")
-    assert not np.allclose(full[0], loo[0])
-    assert TP._deck_stats("seq13pw", "env1", "20261013_030002") is full
-
-
-def test_lean_breathing_lines_equal_the_deployed_ones() -> None:
-    rng = np.random.default_rng(0)
-    fs, n = 40.0, 2440
-    t = np.arange(n) / fs
-    gf = (rng.normal(size=(n, 40)) + 1j * rng.normal(size=(n, 40))) * 0.05 + np.exp(2j * np.pi * 0.25 * t)[:, None] * rng.normal(size=40)
-    a, f = TP._bs_lines(gf, fs)
-    ref = TS._bs_series(gf, fs)
-    assert np.array_equal(np.isfinite(a), np.isfinite(ref["bs_all"]))
-    assert np.allclose(a, ref["bs_all"], equal_nan=True) and np.allclose(f, ref["bs_f"], equal_nan=True)
+    assert not TP.is_reference("20261013_030002", room)            # an install minute is not env1's reference
+    assert TP._ref_stats("env1", "20261013_030002") is TP._ref_stats("env1", None)
 
 
 def test_swing_share_sees_a_swing_and_not_noise() -> None:
@@ -158,26 +143,52 @@ def test_swing_share_sees_a_swing_and_not_noise() -> None:
     assert np.allclose(TP.sync_average(x, T)[:T], TP.sync_average(x, T)[T:2 * T])
 
 
-def test_series_reproduces_the_benchmarks_channels() -> None:
-    row = next((r for r in META["check"] if r["fold"] != "scnC" and (ROOT / "captures" / f"{r['stem']}.bin").exists()), None)
-    if row is None:
-        pytest.skip("no check capture on this machine")
-    s = TP.series(ROOT / "captures" / f"{row['stem']}.bin", 0.0, 61.0)
-    X = np.array([s["S"][c] for c in TP.PHYS_CHANNELS])
-    ref = _grid(row["phys"])
-    assert np.array_equal(np.isfinite(X), np.isfinite(ref))
-    assert np.allclose(X, ref, rtol=1e-3, equal_nan=True)       # lg's arithmetic; a laptop's BLAS differs ~1e-5
+# ------------------------------------------------------------------ on captures
+def test_captures_reproduce_the_decks_p() -> None:
+    """A minute per environment room, and windows of the scenario C session, from the capture to the deck's P."""
+    from backend import mtk, tfm_phys_fast as TF
+
+    deck = _deck_rows()
+    for stem in _local_stems():
+        s = TF.series(CAPTURES / f"{stem}.bin", 0.0, 61.0)
+        assert TP.rate_ok(s["rate_hz"])
+        _, v = TP.judge(TP.matrix(s["S"]), TP.MODEL, tfm_model.room_for(stem), stem)
+        assert v["p"] == pytest.approx(deck.loc[stem, "p_base"], abs=1e-6), stem
+    path = CAPTURES / f"{tfm_model.SCNC_STEM}.bin"
+    if not path.exists():
+        return
+    idx, room = mtk.MTKIndex(path), tfm_model.room_for(tfm_model.SCNC_STEM)
+    scn = pd.read_csv(SCN_C)
+    for _, w in scn.iloc[[0, 100, 1000]].iterrows():
+        s = TF.series(path, w.t0, w.t1, idx)
+        assert TP.judge(TP.matrix(s["S"]), TP.MODEL, room)[1]["p"] == pytest.approx(w.p_base, abs=1e-6), w.t0
+
+
+def test_evaluate_judges_a_window_of_a_capture() -> None:
+    deck = _deck_rows()
+    stem = _local_stems()[0]
+    out = TP.evaluate(CAPTURES / f"{stem}.bin", 0)
+    assert set(out) == {"window", "windows", "window_s", "channels", "rate_hz", "rate_ok", "raw", "swing_period_s",
+                        "swing_a", "swing_ab", "w", "room", "reference", "reference_minute", "calibrated", "verdict",
+                        "timings"}
+    assert out["window"] == 0 and out["windows"] == [[0.0, 61.0]] and out["window_s"] == [0.0, 61.0]
+    assert out["channels"] == SEQ13PW and out["raw"].shape == out["calibrated"].shape == (len(SEQ13PW), TS.N)
+    assert out["rate_ok"] and out["room"] == tfm_model.room_for(stem)
+    fold = out["room"]["fold"]
+    assert out["reference"] == {"kind": TP.DECK["folds"][fold]["kind"], "minutes": TP.DECK["folds"][fold]["ref_keys"]}
+    assert out["reference_minute"] == bool(deck.loc[stem, "pick"])
+    assert out["verdict"]["p"] == pytest.approx(deck.loc[stem, "p_base"], abs=1e-6)
+    assert out["verdict"]["trained_on"] == TP.DECK["folds"][fold]["trained_on"]
+    with pytest.raises(ValueError, match="out of range"):
+        TP.evaluate(CAPTURES / f"{stem}.bin", 1)
 
 
 # ------------------------------------------------------------------ the board-speed series (backend.tfm_phys_fast)
 from backend import af8, af8_env1 as E, breath_components as BC, farsense, mtk, tfm_phys_fast as TF  # noqa: E402
 
 
-def _cap():
-    row = next((r for r in META["check"] if r["fold"] != "scnC" and (ROOT / "captures" / f"{r['stem']}.bin").exists()), None)
-    if row is None:
-        pytest.skip("no check capture on this machine")
-    return ROOT / "captures" / f"{row['stem']}.bin"
+def _cap() -> Path:
+    return CAPTURES / f"{_local_stems()[0]}.bin"
 
 
 def test_fast_pieces_equal_the_originals() -> None:
@@ -237,9 +248,10 @@ def test_fast_series_equals_the_reference() -> None:
     idx = mtk.MTKIndex(p)
     s0, s1 = TP.series(p, 0.0, 61.0, idx), TF.series(p, 0.0, 61.0, idx)
     assert s0["T"] == s1["T"] and s0["w"] == pytest.approx(s1["w"], abs=1e-12)
+    assert s0["rate_hz"] == pytest.approx(s1["rate_hz"], rel=1e-12)
+    assert set(s1["S"]) >= set(TP.PHYS_CHANNELS)
     for c in TP.PHYS_CHANNELS:
         assert np.allclose(s0["S"][c], s1["S"][c], rtol=1e-9, atol=0, equal_nan=True), c
     room = tfm_model.room_for(p.stem)
-    for name in TP.NEW_MODELS:
-        assert TP.judge(TP.matrix(s1["S"], name), name, room)[1]["p"] == pytest.approx(
-            TP.judge(TP.matrix(s0["S"], name), name, room)[1]["p"], abs=1e-12)
+    assert TP.judge(TP.matrix(s1["S"]), TP.MODEL, room, p.stem)[1]["p"] == pytest.approx(
+        TP.judge(TP.matrix(s0["S"]), TP.MODEL, room, p.stem)[1]["p"], abs=1e-12)

@@ -1,12 +1,13 @@
 """Board time of one judgment of the final model (seq13pw, one net, one forward over the window) through the backend
 code as committed: ``mtk.MTKIndex`` + ``tfm_phys_fast.series`` + ``tfm_phys.judge``. Windows [0, 61] s (1 min, 61
-tokens) and [0, 30] s (30 s, 31 tokens as in bench_phys30_board.py; the 1-min net stands in for the 30-s one, same
-size), one core, median over repetitions, then median over the windows. The first repetition also computes the room's
-reference statistics (cached after). The weights do not change the time.
+tokens) and [0, 30] s (30 s, 31 tokens; the 1-min net stands in for the 30-s one, the same size), one core, median
+over repetitions, then median over the windows. The first repetition also computes the room's reference statistics
+(cached after). The weights do not change the time.
 
 Usage on the board (CODE = a copy of this repo's backend/; captures copied beside it):
   OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 taskset -c 3 python3 bench_deck_board.py CODE REPS OUT.json cap1.bin [...]
-Merge with: python scripts/tfm_phys_results.py --final-board OUT.json --final-board-note TEXT"""
+(CODE needs backend/ and data/: ``tfm_model.room_for`` reads data/gt_tables.csv and data/ml_heads_train.csv.)
+Results of 2026-11-30: experiments/final_window_swa_20261130/verify/board_final_run{1,2}.json."""
 import json
 import os
 import platform
@@ -23,7 +24,6 @@ from backend import mtk, tfm_model, tfm_phys as TP, tfm_phys_fast as TF, tfm_ser
 
 REP, OUT, M = int(sys.argv[2]), Path(sys.argv[3]), "seq13pw"
 CH = TP.META["models"][M]["channels"]
-assert not TP.LEGACY and M in TP.VERDICT, "the final model is not active (TFM_PHYS_MODELS=legacy?)"
 pc = time.perf_counter
 
 

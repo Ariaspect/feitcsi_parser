@@ -1,5 +1,0 @@
-rows 1246 {'env1': 270, 'env2': 442, 'env3': 275, 'env3-1': 110, 'scnC': 149}
-minutes 355 {'env1': 105, 'env2': 145, 'env3': 105}
-s025 before 82.9 after 82.7 | empty medians before {'env1': -4.76, 'env2': -4.42, 'env3': -4.74} after {'env1': -6.0, 'env2': -0.49, 'env3': -0.08}
-s2 before 88.4 after 87.9 | empty medians before {'env1': -4.76, 'env2': -4.41, 'env3': -4.73} after {'env1': -7.89, 'env2': -0.5, 'env3': -0.23}
-sT before 90.8 after 91.6 | empty medians before {'env1': -4.74, 'env2': -4.41, 'env3': -4.74} after {'env1': -7.12, 'env2': -0.8, 'env3': 0.1}

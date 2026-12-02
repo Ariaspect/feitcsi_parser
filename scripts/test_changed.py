@@ -14,9 +14,11 @@ Selection is read from the imports, so it needs no upkeep:
   it would select the whole suite for any change; a change to ``app.py`` itself runs every test
   that imports the app.
 * a changed test file runs itself, and the test files that import helpers from it -- directly, or
-  through a ``tests/conftest.py`` fixture that builds on it (those that request the fixture).
+  through a ``tests/conftest.py`` fixture that builds on it (those that request the fixture). A
+  changed helper module in ``tests/`` that is not a test file (``tests/csikit_reference.py``) runs
+  the test files that import it, the same way.
 * a changed ``data/`` or ``scripts/`` file runs the tests whose module or test source names it.
-* ``tests/conftest.py``, ``tests/parts.py``, ``pyproject.toml`` or the requirements: everything.
+* ``tests/conftest.py``, ``tests/parts.py``, ``pyproject.toml`` or ``uv.lock``: everything.
 * frontend: ``tsc -b`` and ``vitest related`` on the changed sources (everything when the
   package, Vite or TypeScript config changed).
 
@@ -35,7 +37,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "backend"
 TESTS = ROOT / "tests"
 FRONTEND = ROOT / "frontend"
-EVERYTHING = {"tests/conftest.py", "tests/parts.py", "pyproject.toml", "requirements.txt", "requirements-dev.txt"}
+EVERYTHING = {"tests/conftest.py", "tests/parts.py", "pyproject.toml", "uv.lock"}
 FRONTEND_ALL = {"frontend/package.json", "frontend/package-lock.json", "frontend/vite.config.ts",
                 "frontend/vitest.config.ts", "frontend/tsconfig.json", "frontend/tsconfig.app.json",
                 "frontend/tsconfig.node.json"}
@@ -137,6 +139,7 @@ def select(files: list[str]) -> tuple[set[str] | None, list[str] | None, dict[st
     why: dict[str, list[str]] = {}
     changed_mods: set[str] = set()
     direct_tests: set[str] = set()
+    helper_mods: set[str] = set()
     run_all = False
     front: list[str] = []
     front_all = False
@@ -159,6 +162,8 @@ def select(files: list[str]) -> tuple[set[str] | None, list[str] | None, dict[st
         elif p.parts[:1] == ("tests",) and p.stem in tests:
             direct_tests.add(p.stem)
             why.setdefault(p.stem, []).append(f)
+        elif p.parts[:1] == ("tests",) and p.suffix == ".py":
+            helper_mods.add(p.stem)
         elif p.parts[:1] in (("data",), ("scripts",)):
             m, t = mentions(p.name)
             changed_mods |= m
@@ -178,7 +183,7 @@ def select(files: list[str]) -> tuple[set[str] | None, list[str] | None, dict[st
     # conftest fixture built on them, and so on down the chain (a helper in one test file, imported by another)
     fixtures = conftest_fixtures()
     sources = {t: (TESTS / f"{t}.py").read_text() for t in tests}
-    changed_helpers = set(direct_tests)
+    changed_helpers = set(direct_tests) | helper_mods
     while True:
         grown = set()
         for t, (_, helper_of) in tests.items():
@@ -195,7 +200,7 @@ def select(files: list[str]) -> tuple[set[str] | None, list[str] | None, dict[st
         if not grown - changed_helpers:
             break
         changed_helpers |= grown
-    selected |= changed_helpers
+    selected |= changed_helpers & set(tests)
     return selected, (None if front_all else front), why
 
 

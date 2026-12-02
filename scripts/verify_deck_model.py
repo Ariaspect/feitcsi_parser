@@ -61,7 +61,6 @@ def acc(ok: np.ndarray, obj: np.ndarray) -> dict:
 
 
 def main() -> None:
-    assert not TP.LEGACY, "unset TFM_PHYS_MODELS: this checks the final model"
     out = Path(sys.argv[1]); nproc = int(sys.argv[2]) if len(sys.argv) > 2 else 8
     R = out / "lg" / "results" / "final60"
     A = pd.read_csv(R / "loeo_rows.csv", dtype={"stem": str}).reset_index(drop=True)

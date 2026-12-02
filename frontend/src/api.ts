@@ -1,3 +1,8 @@
+// Typed calls to the backend's /api routes (backend/app.py): the capture listing and metadata, the heatmap tiles and
+// Doppler spectrograms (binary float32 grids, their geometry in response headers), the webcam labels, the capture
+// controls, and the Physics and Realtime tabs. Every URL is relative: the page and the API share one origin (in
+// development through the dev server's /api proxy, vite.config.ts).
+
 export interface Meta {
   filename: string;
   chipset: string;
@@ -188,32 +193,22 @@ export type Metric =
   | "phase"
   | "csi_ratio_amplitude"
   | "csi_ratio_phase"
-  // Derived phase views. Unwrapped values are no longer angles on a circle,
-  // so they take a sequential palette and an auto-fitted scale, not TWILIGHT
-  // and a fixed [-pi, pi].
-  | "phase_unwrapped"
-  | "phase_detrended"
-  | "csi_ratio_phase_unwrapped"
   // Swap-corrected ratio: same units and ranges as the uncorrected pair,
   // with frames whose rx streams arrived exchanged put back the right way up.
   | "csi_ratio_phase_corrected"
   | "csi_ratio_amplitude_corrected"
-  // Unwrapped along time on the corrected ratio: accumulated phase, so it
-  // leaves [-pi, pi] and takes a fitted scale like the amplitude metrics.
+  // Unwrapped along time on the raw ratio: accumulated phase, so it leaves
+  // [-pi, pi] and is no longer an angle on a circle.
   | "csi_ratio_phase_time_unwrapped"
-  // The vendored parser's own planes, produced by its functions rather than
-  // derived from ours: RSSI-restored absolute amplitude, and the phase and
-  // magnitude of its conjugate-across-rx feature. Bins its occupancy rule
-  // rejects arrive as NaN, so they render blank rather than as measurements.
-  | "lg_amplitude"
-  | "lg_conj_phase"
-  | "lg_conj_amplitude"
-  // Delay-domain view of the raw channel (rx0/tx0), not the ratio:
-  // abs(IFFT(amplitude, phase)) per frame. Row 0 is not a subcarrier here,
-  // it is a delay tap, fftshifted onto the same centred axis the other
-  // panels use -- but unlike the ratio's own CIR, the peak is not
-  // zero-referenced (no CFO/SFO cancellation for a single channel), so it
-  // sits off-centre by this capture's own uncalibrated timing offset.
+  // Delay-domain view of the CSI ratio, not of a single channel: abs(IFFT)
+  // of the complex ratio per frame, in dB below the frame's own peak. On
+  // these MediaTek captures the ratio is the second transmit chain over the
+  // first (tpi1/tpi0, which the backend files under rx1/rx0). Row 0 is not a
+  // subcarrier here, it is a delay tap, fftshifted onto the same centred
+  // axis the other panels use and cropped to 8 taps either side. Both chains
+  // share one packet and one timing recovery, so the receiver's timing
+  // jitter cancels; the price is that a peak is a delay at which the two
+  // chains disagree, not a reflector's range (backend.cir).
   | "csi_cir";
 
 export async function fetchTile(
@@ -275,23 +270,22 @@ export async function fetchTile(
   };
 }
 
-/** Metrics /api/doppler accepts. `csi_ratio_complex` is the complex ratio
- *  itself and is the one to read a room from: it is the only one whose
- *  Doppler is *signed*, and it never unwraps anything. The other two are real
- *  series, so their spectra are conjugate-symmetric and approaching motion
- *  lands on the same row as receding. Raw wrapped phase is deliberately
- *  absent — its 2π jumps are broadband steps that read as motion that is not
- *  there. */
+/** Metrics the Doppler panels request from /api/doppler. `csi_ratio_complex`
+ *  is the complex ratio itself and is the one to read a room from: its
+ *  Doppler is *signed*, and it never unwraps anything. The time-unwrapped
+ *  phase is a real series, so its spectrum is conjugate-symmetric and
+ *  approaching motion lands on the same row as receding. Raw wrapped phase is
+ *  deliberately absent — its 2π jumps are broadband steps that read as motion
+ *  that is not there. */
 export type DopplerMetric =
   | "csi_ratio_complex"
-  | "amplitude"
   | "csi_ratio_phase_time_unwrapped";
 
 export interface DopplerTile extends Tile {
   /** The capture's own median frame rate over the frames in range — not a
    *  function of any requested width. */
   fs: number;
-  /** Bottom of the frequency axis. 0 for the real metrics, whose spectra are
+  /** Bottom of the frequency axis. 0 for the real metric, whose spectrum is
    *  conjugate-symmetric — approaching and receding motion land on the same
    *  row there. About -fs/2 for `csi_ratio_complex`, where the sign survives
    *  and the two directions are separate rows. */
@@ -545,11 +539,10 @@ export async function syncCaptures(): Promise<CaptureStatus> {
   return (await res.json()) as CaptureStatus;
 }
 
-/** Room of a capture as the per-room models see it: which fold judges it and whose empties calibrate it. */
+/** Room of a capture as the final model sees it: which fold judges it. */
 export interface RoomFold {
   room: string;
   fold: string;
-  calibrated_with: string;
   source: string;
 }
 
@@ -560,15 +553,14 @@ export interface ModelTruth {
   camera: number | null;
 }
 
-/** One model's verdict on a window of the Physics tab. */
+/** The final model's verdict on a window of the Physics tab. */
 export interface PhysVerdict {
   p: number;
-  label: number;
-  p_seeds: (number | null)[];
+  label: 0 | 1;
   trained_on: string[];
 }
 
-/** The rule of the final model (backend tfm_deck.json); null when the server runs TFM_PHYS_MODELS=legacy. */
+/** The final model and its rule (backend tfm_deck.json). */
 export interface FinalModel {
   model: string;
   seed: number;
@@ -576,85 +568,17 @@ export interface FinalModel {
   verdict: { rule: string; threshold: number; min_rate_hz: number };
 }
 
-/** Accuracy (%) of one set, overall and by KPI; ``ba`` (balanced accuracy) on the pooled row only. */
-export interface PhysAcc {
-  n: number;
-  all: number | null;
-  kpi1: number | null;
-  kpi2: number | null;
-  ba?: number | null;
-}
-
-/** One stage of the board / lg timing: median seconds per one-minute window. */
-export interface PhysTimingRow {
-  stem: string;
-  room: string | null;
-  w: number | null;
-  p: Record<string, number>;
-  t: Record<string, number>;
-}
-
-export interface PhysTiming {
-  machine: string;
-  note: string;
-  reps: number;
-  stages: string[];
-  rows: PhysTimingRow[];
-  median: Record<string, number>;
-  max: Record<string, number>;
-  p_match?: string | null;
-}
-
-/** Display-only results of the Physics tab (backend/tfm_phys_results.json). */
-export interface PhysResults {
-  generated?: string;
-  verification?: {
-    windows: number;
-    computed: number;
-    n_errors: number;
-    wall_s: number;
-    tab_room_lookup_ok: number;
-    references_n: number;
-    sets_n: Record<string, number>;
-    channels: Record<string, { max_rel_diff: Record<string, number>; nan_mismatch: Record<string, number> }>;
-    probabilities: Record<string, { n: number; max_abs_diff: number; verdict_flips: number }>;
-    accuracy: Record<string, Record<string, Record<string, PhysAcc>>>;
-    strata_loeo: Record<string, Record<string, number | null>>;
-    conditions: { set: string; room: string; cond: string; n: number; y: number; obj: number; [k: string]: string | number }[];
-  };
-  board?: PhysTiming;
-  lg?: PhysTiming;
-  /** The final model's checks (scripts/verify_deck_model.py, the board bench), merged by scripts/tfm_phys_results.py. */
-  final?: PhysFinal;
-}
-
-export interface PhysFinalCheck {
-  n: number;
-  max_abs_dp: number;
-  verdict_flips: number;
-  min_rate_hz: number;
-  rate_ok: boolean;
-}
-
-export interface PhysFinal {
-  verify?: {
-    windows: number;
-    environment_rows: PhysFinalCheck;
-    day1_windows: PhysFinalCheck;
-    accuracy: Record<string, { kpi1: number | null; kpi2: number | null; all: number | null; n: number }>;
-  };
-  board?: { machine: string; note: string; total_s: number; forward_ms: number; total_30s_s: number };
-}
-
-/** /api/tfm-phys: the Physics tab -- seq13pw / seq15pwu (and the 17-channel base, same calibration) on one window
- *  (backend/tfm_phys.py). */
+/** /api/tfm-phys: the Physics tab -- the final model (seq13pw) on one window: its channels, raw and calibrated, and
+ *  its verdict. */
 export interface TfmPhys {
   file: string;
   window: number;
   windows: [number, number][];
   window_s: [number, number];
+  /** The final model's 13 channels, in training order; `raw` / `calibrated` hold one row of 61 s per channel. */
   channels: string[];
-  models: Record<string, { variant: string; channels: string[]; log_channels: string[]; calibrated_channels: string[] }>;
+  log_channels: string[];
+  calibrated_channels: string[];
   raw: (number | null)[][];
   calibrated: (number | null)[][] | null;
   swing_period_s: number | null;
@@ -662,16 +586,19 @@ export interface TfmPhys {
   swing_ab: number | null;
   w: number | null;
   room: RoomFold | null;
+  /** The fold's calibration minutes (capture stems). */
+  reference: { kind: string; minutes: string[] } | null;
+  /** This capture is one of the reference minutes; it is then judged with the other four. */
   reference_minute: boolean;
   /** The window's CSI rate; the final model was trained on windows of at least min_rate_hz only. */
   rate_hz: number | null;
   rate_ok: boolean;
   min_rate_hz: number;
-  verdicts: Record<string, PhysVerdict>;
+  /** null when the room is unknown (no reference to calibrate against). */
+  verdict: PhysVerdict | null;
   threshold: number;
-  final_model?: FinalModel | null;
-  timings: Record<string, number | null>;
-  results: PhysResults;
+  model: FinalModel;
+  timings: Record<string, number>;
   truth: ModelTruth;
 }
 
@@ -684,71 +611,26 @@ export async function fetchTfmPhys(path: string, window: number, signal?: AbortS
   return res.json();
 }
 
-/** One row of the threshold-per-rate measurement (backend/realtime.py RATE_TABLE, offline 2026-11-02). */
-export interface RealtimeRateRow {
-  rate_hz: number;
-  window_s: number;
-  lag_s: number;
-  threshold: number;
-  empty_alarms_per_h: number;
-  big: number;
-  small: number;
-  still: number;
-  static_fan: number;
-  robot: number;
-  entries: string;
-  onset_s: number;
-}
-
-/** last / min / mean / p50 / p95 / max / n of one computation-time series (backend/realtime.py _stats). */
-export interface RealtimeStat {
-  last: number;
-  min: number;
-  mean: number;
-  p50: number;
-  p95: number;
-  max: number;
-  n: number;
-}
-
-/** Computation time over the last `window_s` on the host that runs the channel (the laptop). */
-export interface RealtimeTiming {
-  host: string;
-  window_s: number;
-  batches: number;
-  per_frame_us: RealtimeStat | null;
-  decode_per_frame_us: RealtimeStat | null;
-  steps_per_frame_us: RealtimeStat | null;
-  per_value_us: RealtimeStat | null;
-  batch_ms: RealtimeStat | null;
-  frames_per_batch: RealtimeStat | null;
-  latency_s: RealtimeStat | null;
-  cpu_percent: number | null;
-}
-
-/** What the alarm is judged on and what it separates ([what, measured]), from the 2026-11-02 measurement. */
-export interface RealtimeMetric {
-  name: string;
-  family: string[];
-  separates: [string, string][];
-  does_not: [string, string][];
-}
-
-/** One 5-s judgment of the last minute (backend/realtime_presence.py); P per model key, absent before a reference. */
+/** One 5-s judgment of the last minute (backend/realtime_presence.py). */
 export interface PresenceRow {
   t: number;
   first_stamp: number;
   frames: number;
   span_s: number;
+  rate_hz: number;
   compute_s: number;
+  /** The final model's P; absent before a reference, and on a skipped window. */
+  p?: number;
+  /** "rate": the window's CSI rate was under 30 Hz, so it was not judged. */
+  skipped?: "rate";
   install_minute?: number;
   reference_saved?: boolean;
-  [model: string]: number | boolean | undefined;
 }
 
-/** The 13F / 15F judgments every 5 s on the Realtime stream, and their install reference. */
+/** The final model's (13F) judgments every 5 s on the Realtime stream, and their install reference. */
 export interface RealtimePresence {
-  models: { key: string; label: string }[];
+  model: string;
+  label: string;
   fold: string;
   trained_on: string[];
   threshold: number;
@@ -765,7 +647,8 @@ export interface RealtimePresence {
   rows: PresenceRow[];
 }
 
-/** GET /api/realtime/status: the real-time movement channel (backend/realtime.py). Times are epoch seconds. */
+/** GET /api/realtime/status: the always-on CSI stream (backend/realtime.py) and the presence judgments on it.
+ *  Times are epoch seconds. */
 export interface RealtimeStatus {
   enabled: boolean;
   state: "stopped" | "waiting" | "starting" | "streaming" | "capture" | "error";
@@ -775,24 +658,10 @@ export interface RealtimeStatus {
   board: string | null;
   now: number;
   started_at: number | null;
-  threshold: number;
-  default_threshold: number;
   ping_interval_s: number;
   sampling_rate_hz: number | null;
   frames: number;
-  signal: { lag_s: number; window_s: number; hop_s: number; refractory_s: number };
-  rate_table: RealtimeRateRow[];
-  metric: RealtimeMetric;
-  timing: RealtimeTiming;
-  /** the self ratio every hop; `src` 0 = own stream, 1 = a running capture's file */
-  t: number[];
-  x: (number | null)[];
-  src: number[];
-  /** frames the signal used per wall-clock second */
-  rate_t: number[];
-  rate: number[];
-  alarms: { t: number; x: number }[];
-  presence?: RealtimePresence;
+  presence: RealtimePresence;
   log: string[];
   proxied_via?: string;
 }
@@ -804,12 +673,11 @@ async function realtimeCall(url: string, what: string, init?: RequestInit): Prom
 }
 
 export function fetchRealtimeStatus(
-  since: number,
   windowS: number,
   signal?: AbortSignal,
   psince = 0,
 ): Promise<RealtimeStatus> {
-  return realtimeCall(`/api/realtime/status?since=${since}&window_s=${windowS}&psince=${psince}`, "realtime status", {
+  return realtimeCall(`/api/realtime/status?window_s=${windowS}&psince=${psince}`, "realtime status", {
     signal,
   });
 }
@@ -828,12 +696,4 @@ export function startRealtime(): Promise<RealtimeStatus> {
 
 export function stopRealtime(): Promise<RealtimeStatus> {
   return realtimeCall("/api/realtime/stop", "realtime stop", { method: "POST" });
-}
-
-export function setRealtimeThreshold(threshold: number): Promise<RealtimeStatus> {
-  return realtimeCall("/api/realtime/threshold", "realtime threshold", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ threshold }),
-  });
 }

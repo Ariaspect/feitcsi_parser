@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Serve a live MJPEG stream with YOLO person boxes drawn on it.
 
-Same stdin contract as ``mjpeg_relay.py`` -- concatenated JPEGs in, HTTP
-multipart out on loopback, viewable through an ssh tunnel -- with a detector
-spliced into the middle. The webcam is on the laptop and the GPU is here, so
+Same stdin contract as the plain relay ``scripts/webcam_stream.sh`` feeds
+(``mjpeg_relay.py``, kept on lg, not in this repository) -- concatenated JPEGs
+in, HTTP multipart out on loopback, viewable through an ssh tunnel -- with a
+detector spliced into the middle. The webcam is on the laptop and the GPU is here, so
 the split that makes sense is: laptop encodes and ships raw MJPEG over ssh,
 this host decodes, detects, annotates, and serves.
 
@@ -418,7 +419,7 @@ def main() -> int:
           f"/roi?x1=&y1=&x2=&y2= or /roi?clear=1 to retune live)",
           file=sys.stderr, flush=True)
 
-    # The reader owns the main thread for the same reason as in mjpeg_relay.py:
+    # The reader owns the main thread (as in the plain relay, mjpeg_relay.py):
     # end-of-stream must end the process, or an orphan keeps holding the port.
     try:
         reader()

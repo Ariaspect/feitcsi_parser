@@ -1,12 +1,20 @@
-"""numpy-only inference of the end-to-end models, for the board (cyphy session, 2026-11-16; copied from experiments/e2e/e2e_np.py on exp/challengers for the deployment, 11-18).
+"""numpy-only inference of the end-to-end (E2E) model, for the board (no torch / scipy there; numpy 1.26). The same
+arithmetic as experiments/e2e/e2e.py + extract.py in eval mode, checked against them by experiments/e2e/verify_*.py.
 
-The board has numpy 1.26 and no torch / scipy. Same arithmetic as e2e.py + extract.py in eval mode:
-  prep(path, t0, t1)        decode -> antenna ratio on every live bin -> af8.resample -> resample_poly to 40 Hz
-                            (scipy's algorithm, kaiser(5) firwin, padtype line) -> z = r / mean - 1, float16 like x_40
+Input:
+  prep / prep_cols / prep_fast (path, t0, t1)  decode -> antenna ratio on the live (or the used) bins -> af8.resample
+                            -> resample_poly to 40 Hz (scipy's algorithm, kaiser(5) firwin, padtype line) ->
+                            z = r / mean - 1, float16; prep_fast reads only the used bins' bytes (``fast_index``)
+  noise_level(arr)          the per-bin noise a room's install minutes give its scale (``backend.stream_e2e``)
+Network:
   Net(cfg, params)          SCNet / SBOnly forward (BatchNorm folded), spectral branches lf / hf / tf / tl / clf / cmf /
-                            chf, BinPool with attention
-  judge(arr, scale, cfg, nets)  mean logit over the seeds and the test-time crops (3 starts x every bin offset)
-cfg is a plain dict (arch, stride, specbr, sbatt, sbstat, width, depth, kernel, crop, comp, binpool, cal).
+                            chf, BinPool with attention; FastNet: the same, channels-last, the branch inputs computed
+                            once (``branch_input``)
+  judge / judge_fast        mean logit over the seeds and the test-time crops (3 starts x every bin offset);
+                            ``bins_used`` lists the bins those crops read
+  Pool(cores, nets)         workers forked once, each judgment spread over the cores (``stream_run_e2e --cores``)
+cfg is a plain dict (arch, stride, specbr, sbatt, sbstat, width, depth, kernel, crop, comp, binpool, cal). The deployed
+model is backend/e2e_deploy (``backend.stream_e2e``).
 """
 from __future__ import annotations
 
@@ -24,6 +32,7 @@ F32 = np.float32
 
 # ------------------------------------------------------------------------------------------------ preprocessing
 def ratio(path: str, t0: float, t1: float, idx=None):
+    """The uniform frames of [t0, t1) s: the antenna ratio on every live bin on af8.resample's grid, and fs."""
     from backend import af8, framediff, mtk, tfm_phys_fast as TF
     idx = idx if idx is not None else mtk.MTKIndex(Path(path))
     t = np.asarray(idx.times, dtype=float)
@@ -93,12 +102,15 @@ def resample_poly(x: np.ndarray, up: int, down: int) -> np.ndarray:
 
 
 def to_rate(g: np.ndarray, fs: float, rate: float = RATE) -> np.ndarray:
+    """The grid resampled to ``rate`` Hz (resample_poly), its per-bin mean held out of the filter."""
     fr = Fraction(rate / fs).limit_denominator(200)
     mu = g.mean(axis=0)
     return resample_poly(g - mu, fr.numerator, fr.denominator) + mu
 
 
 def prep(path: str, t0: float, t1: float, idx=None, timings: dict | None = None) -> np.ndarray:
+    """The model input of a window: 60 s at ``RATE`` Hz of z = r / mean - 1 on ``N_BINS`` bins (interpolated across
+    the live ones), as (T, N_BINS, 2) float16 [Re, Im]."""
     import time
     pc = time.perf_counter
     a = pc(); g, fs = ratio(path, t0, t1, idx); b = pc()
@@ -119,6 +131,7 @@ def prep(path: str, t0: float, t1: float, idx=None, timings: dict | None = None)
 
 
 def noise_level(arr: np.ndarray) -> np.ndarray:
+    """Per bin: the median |first difference| / sqrt 2 of a prepared minute (the scale calibration's noise)."""
     c = arr[..., 0].astype(F32) + 1j * arr[..., 1].astype(F32)
     return np.median(np.abs(np.diff(c, axis=0)), axis=0) / math.sqrt(2.0)
 
@@ -189,6 +202,7 @@ def conv2d(x, W, b, stride=(1, 1), pad=(0, 0)):
 
 
 class Res:
+    """A residual 1-D conv block (BatchNorm folded into the convs)."""
     def __init__(self, p, pre, dim, k, stride, dil=1):
         self.dim, self.k, self.stride, self.dil = dim, k, stride, dil
         self.W1, self.b1 = _fold(p, pre + ".c1", pre + ".n1")
@@ -210,6 +224,7 @@ class Res:
 
 
 def hann(n: int) -> np.ndarray:
+    """The periodic Hann window, as torch.hann_window."""
     return (0.5 - 0.5 * np.cos(2 * np.pi * np.arange(n) / n)).astype(F32)      # torch.hann_window, periodic
 
 
@@ -232,6 +247,8 @@ def _adaptive_avg(x, n):
 
 
 class BinPool:
+    """Pools the per-bin features over bins: mean, max and quartiles (``sbstat`` 7: also SD and min), plus an
+    attention-weighted sum when the config has ``sbatt``."""
     def __init__(self, p, pre, cfg, linear):
         self.linear, self.n = linear, cfg.get("sbstat", 5)
         self.att = None
@@ -263,6 +280,7 @@ class BinPool:
 
 
 class Branch:
+    """One spectral branch (lf / hf / tf / tl / clf / cmf / chf): its spectra of the input, then its conv stack."""
     G2 = {"tf": (1, 64, 32), "tl": (10, 32, 4), "ts": (1, 32, 16), "tm": (4, 64, 10)}
     GC = {"clf": (10, 64, 16), "cmf": (4, 64, 32), "chf": (1, 128, 64)}
 
@@ -321,6 +339,7 @@ class Branch:
 
 
 class Net:
+    """The E2E network (SCNet / SBOnly) in eval mode: the spectral branches, BinPool and the classifier head."""
     def __init__(self, cfg: dict, p: dict):
         self.cfg = cfg
         self.sb = [Branch(p, f"sb.{i}", k, cfg) for i, k in enumerate(k for k in cfg["specbr"].split("+") if k)]
@@ -368,6 +387,7 @@ def crops(arr: np.ndarray, scale: np.ndarray, cfg: dict) -> np.ndarray:
 
 
 def judge(arr: np.ndarray, scale: np.ndarray, cfg: dict, nets: list, chunk: int = 8) -> float:
+    """The mean logit over ``nets`` and the test-time crops of a prepared window (``crops``)."""
     X = crops(arr, scale, cfg)
     tot = []
     for net in nets:
@@ -380,6 +400,7 @@ def judge(arr: np.ndarray, scale: np.ndarray, cfg: dict, nets: list, chunk: int 
 # board, float32 sums in another order), GELU in place, and the fixed spectra / bin statistics of a test-time input
 # computed once and shared by the seeds (only the attention weights and the CNN differ per seed).
 def gelu_fast(x: np.ndarray) -> np.ndarray:
+    """GELU (erf form) by the Abramowitz-Stegun polynomial, in place where it can be: the FastNet activation."""
     a = np.abs(x); a *= F32(1 / math.sqrt(2.0))
     t = a * F32(_P[0]); t += F32(1.0); np.reciprocal(t, out=t)
     p = t * F32(_P[5]); p += F32(_P[4]); p *= t; p += F32(_P[3]); p *= t; p += F32(_P[2]); p *= t; p += F32(_P[1]); p *= t
@@ -417,6 +438,7 @@ def conv_cl(x, Wc, b, k, stride=1, pad=0, dil=1):
 
 
 class ResCL:
+    """``Res`` channels-last, for FastNet."""
     def __init__(self, r: Res):
         self.dim, self.k, self.stride, self.dil = r.dim, r.k, r.stride, r.dil
         self.W1, self.b1 = _cl_weight(r.W1), r.b1
@@ -778,43 +800,6 @@ def fast_index(path):
     return _Index(Path(path))
 
 
-# ------------------------------------------------------------------------------- the judgment on several cores (11-18)
-def _fork_map(tasks, fn, cores):
-    """[fn(t) for t in tasks]: tasks[0] in this process, the others in forked children pinned to cores[1:]
-    (results pickled back through one pipe each). One task: no fork."""
-    import os
-    import pickle
-    import struct
-    kids = []
-    for k, task in enumerate(tasks[1:], 1):
-        r, w = os.pipe()
-        pid = os.fork()
-        if pid == 0:
-            code = 1
-            try:
-                os.close(r)
-                if cores and hasattr(os, "sched_setaffinity"):
-                    os.sched_setaffinity(0, {cores[k % len(cores)]})
-                data = pickle.dumps(fn(task), protocol=pickle.HIGHEST_PROTOCOL)
-                with os.fdopen(w, "wb") as f:
-                    f.write(struct.pack("<Q", len(data)) + data)
-                code = 0
-            finally:
-                os._exit(code)
-        os.close(w)
-        kids.append((pid, r))
-    out = [fn(tasks[0])]
-    for pid, r in kids:
-        with os.fdopen(r, "rb") as f:
-            head = f.read(8)
-            data = f.read(struct.unpack("<Q", head)[0]) if len(head) == 8 else b""
-        _, status = os.waitpid(pid, 0)
-        if len(head) != 8 or status:
-            raise RuntimeError(f"worker {pid} failed (status {status})")
-        out.append(pickle.loads(data))
-    return out
-
-
 def _task_cols(nets, path, P, need):
     """Worker task: _fast_cols() of some used bins (the plan travels without its memmap views)."""
     return _fast_cols(dict(P, views=_u16_views(path)), need)
@@ -904,47 +889,3 @@ class Pool:
             _POOL_FDS.difference_update((w.fileno(), r.fileno()))
             w.close(); r.close(); os.waitpid(pid, 0)
         self.kids = []
-
-
-def judge_par(path, t0, t1, scale, cfg, fnets, starts_idx=(0, 1, 2), offsets=(0, 8), cores=(3,), idx=None,
-              timings=None, pool: Pool | None = None):
-    """index + prep_fast + judge_fast with the work spread over len(cores) processes (forked per call, or the
-    workers of `pool`), same logit: the used bins are split between the processes (prep is per bin), then the
-    test-time inputs (crops, spectra and every seed's net are per input on a numpy without BLAS, as on the board).
-    The per-input logits are put back in judge_fast's order and summed as it does. cores[0] is this process. On a
-    numpy with BLAS the head matmul can depend on the batch size (OpenBLAS), so the split logits are only
-    guaranteed equal on the board's numpy."""
-    import os
-    import time
-    pc = time.perf_counter
-    cores = pool.cores if pool is not None else list(cores)
-    nc = len(cores)
-    if hasattr(os, "sched_setaffinity"):
-        os.sched_setaffinity(0, {cores[0]})
-
-    def run(kind, args_list):
-        if pool is not None:
-            return pool.map(kind, args_list)
-        return _fork_map(args_list, lambda a: _TASKS[kind](fnets, *a), cores)
-    a = pc()
-    idx = idx if idx is not None else fast_index(path)
-    b = pc()
-    P = _fast_plan(path, t0, t1, idx)
-    need = bins_used(cfg, offsets)
-    c = pc()
-    if P is None:
-        vals = prep_cols(path, t0, t1, need, idx)[:, need]
-    else:
-        Pl = {k: v for k, v in P.items() if k != "views"}
-        groups = [g for g in np.array_split(np.arange(len(need)), nc) if g.size]
-        vals = np.concatenate(run("cols", [(str(path), Pl, need[g]) for g in groups]), axis=1)
-    d = pc()
-    inputs = [(s0, o) for s0 in starts_idx for o in offsets]
-    ig = [g for g in np.array_split(np.arange(len(inputs)), nc) if g.size]
-    L = np.concatenate(run("inputs", [(cfg, scale, need, vals, [inputs[i] for i in g]) for g in ig]), axis=1)
-    tot = np.zeros(len(fnets))
-    for s in range(len(fnets)):
-        tot[s] += L[s].sum()
-    if timings is not None:
-        timings.update({"index": b - a, "decode ints + masks": c - b, "bins (split)": d - c, "inputs (split)": pc() - d})
-    return float(tot.sum() / (len(inputs) * len(fnets)))

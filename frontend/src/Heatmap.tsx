@@ -1,3 +1,11 @@
+// One heatmap panel: a time x row grid of the open capture -- rows are
+// subcarriers, CIR delay taps or Doppler bins -- served as binary tiles
+// (/api/tile, or a Doppler source) and painted on a canvas through a colour
+// LUT. Drag and ctrl+wheel pan and zoom time, shift+drag and shift+wheel the
+// rows; the view follows a live capture, a hover tooltip reads the cell, and
+// the time window is shared with the other panels (timelink.ts). The pure
+// parts live in view.ts, render.ts and tilefetch.ts.
+
 import { useEffect, useRef } from "react";
 import { select } from "d3-selection";
 import { zoom, zoomIdentity, type D3ZoomEvent, type ZoomBehavior } from "d3-zoom";
@@ -284,12 +292,12 @@ export function Heatmap({
       sourceMac: props.sourceMac,
     };
 
-    // A metric switch (e.g. the detrend toggle) keeps the capture and the
-    // view, but the locked color scale and the on-screen tile belong to the
-    // old metric — unwrapped phase spans tens of radians where detrended
-    // spans a few, so reusing the lock would paint the new data as one flat
-    // color. The view deliberately survives: the point of the toggle is to
-    // compare the same window both ways.
+    // A metric switch (e.g. the swap-correction toggle) keeps the capture and
+    // the view, but the locked color scale and the on-screen tile belong to
+    // the old metric — another metric's range can differ entirely, so reusing
+    // the lock could paint the new data as one flat color. The view
+    // deliberately survives: the point of the toggle is to compare the same
+    // window both ways.
     if (metricRef.current !== props.metric) {
       metricRef.current = props.metric;
       ampScaleRef.current = null;

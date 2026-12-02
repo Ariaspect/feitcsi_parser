@@ -2,11 +2,15 @@
 #
 # MediaTek CSI capture from the LG webOS board, streamed to this host.
 #
-# Two cron modes, each pairing a capture length with the schedule it belongs to:
+# Cron modes, each pairing a capture length with the schedule it belongs to
+# (calib, 5 min every half hour, is the fourth; see --help):
 #
 #   0 * * * *    /home/cyphy/feitcsi_parser/scripts/capture_mtk_hourly.sh --mode hourly
 #   0,30 * * * * /home/cyphy/feitcsi_parser/scripts/capture_mtk_hourly.sh --mode 30min
 #   */10 * * * * /home/cyphy/feitcsi_parser/scripts/capture_mtk_hourly.sh --mode 10min
+#
+# The web's capture controls (docs/capture_tab.md) run this script with
+# --duration; the modes are for unattended runs from cron.
 #
 # Rather than writing those by hand, have the script emit the stanza:
 #   scripts/capture_mtk_hourly.sh --mode 10min --show-cron | crontab -
@@ -21,8 +25,9 @@
 #
 # Why ssh and not the serial console: 55 minutes of CSI is ~275 MB at ~83 kB/s.
 # A 115200-baud UART tops out near 11 kB/s, so serial is off by an order of
-# magnitude before base64 overhead. Serial stays the recovery channel; see the
-# shared tmux session in README-CAPTURE.md.
+# magnitude before base64 overhead. Serial stays the recovery channel: the
+# console runs in tio inside the shared tmux session "tio" (see "serial wake"
+# below).
 
 set -uo pipefail
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin

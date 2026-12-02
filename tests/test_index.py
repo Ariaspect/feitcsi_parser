@@ -27,7 +27,7 @@ pytestmark = pytest.mark.skipif(
 
 
 def _frame_offsets(raw: bytes) -> list[int]:
-    """Byte offset of every frame boundary, matching test_stream.py."""
+    """Byte offset of every frame boundary."""
     offsets = []
     pos = 0
     while pos + HEADER_BYTES <= len(raw):

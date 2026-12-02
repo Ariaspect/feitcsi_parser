@@ -21,8 +21,8 @@ export interface View {
  * Array identity, length, and new frames appended are NOT identity changes.
  */
 export interface CaptureId {
-  /** Name of the file the data came from. Taken from the snapshot rather than
-   * from the path input, so it changes in lockstep with the data instead of on
+  /** Name of the file the data came from. Taken from the /api/meta response
+   * rather than from the path input, so it changes in lockstep with the data instead of on
    * every keystroke while the user is still typing a path. Two captures with
    * the same basename in different directories are indistinguishable here; the
    * time and subcarrier checks below are what catch that case. */

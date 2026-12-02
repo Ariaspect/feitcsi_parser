@@ -1,5 +1,0 @@
-rows 1246 {'env1': 270, 'env2': 442, 'env3': 275, 'env3-1': 110, 'scnC': 149}
-pieces 1040 {'D': 922, 'DEMO': 98}
-piece errors 0 []
-D: 922 windows; max|p_base - p_s1| 3.0e-08
-DEMO: 98 windows; max|p_base - cy_demo30_all s1| 2.9e-08

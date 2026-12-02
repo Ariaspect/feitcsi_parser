@@ -2,12 +2,15 @@
 
 A survey run on 2026-10-03 for one question: what does the published work on
 Wi-Fi CSI presence detection — motion, breathing, heartbeat, static-occupant
-features, calibration-free thresholds — say about the two things this
-pipeline cannot yet do, and what should be tried first. The pipeline it was
-read against is the one on the Hybrid 2 tab: the ratio frame step
-(`docs/frame_step.md`) with the fixed range rule (`P90 > 0.035` at a 2 s lag,
-`docs/hybrid2.md`) OR FarSense breathing (10 s window, 10–30 rpm, peak ≥ 0.25
-for 5 windows), one 2×1 Intel link at ~42 Hz, camera truth.
+features, calibration-free thresholds — say about the two things the
+pipeline of the time could not do, and what should be tried first. That
+pipeline is gone; it was a fixed rule on the frame step of the CSI ratio
+(`P90 > 0.035` at a 2 s lag) OR FarSense breathing (10 s window, 10–30 rpm,
+peak ≥ 0.25 for 5 windows), on one 2×1 link at ~42 Hz, scored against camera
+truth. The survey is kept as the project's related-work reference; the
+October ranked menu of experiments and its two open measurements were
+dropped from this copy (they are in git history). How the final model
+answers each problem: [Where the final model landed](#where-the-final-model-landed).
 
 How it was produced: five search angles, 22 sources fetched, 110 claims
 extracted, the 25 most relevant verified by three independent readers against
@@ -214,7 +217,7 @@ subjects breathing naturally without other motion.
   each window alone); a cross-subcarrier / cross-antenna **consistency**
   test instead of one median peak ≥ 0.25; both RX pooled before the
   outlier test. Our spurious 7.5–10.9 rpm empty-room peaks
-  (`breathing-artifact-below-11-rpm`) sit inside DeMan's 9–42 rpm band, so
+  sit inside DeMan's 9–42 rpm band, so
   the band would not remove them; the consistency test might (*ours*).
 - **Limitations.** Amplitude only — Wang et al. (UbiComp 2016) and
   FarSense show amplitude respiration sensing has Fresnel-zone blind spots
@@ -291,8 +294,7 @@ minimum-duration event filter (1.1 s) against flicker.
   thresholds is never quantified.
 - **Change to try.** Refresh the empty reference from camera-confirmed-
   empty windows, **re-triggered whenever the link-state indicator (idle
-  ratio noise, RSSI / AGC level) changes**, instead of once per capture
-  (`reference-expires-on-contact-not-time`).
+  ratio noise, RSSI / AGC level) changes**, instead of once per capture.
 - **Transfer risk.** Low; a workaround, not a feature fix.
 
 ## Our numbers against the literature's protocols
@@ -307,51 +309,12 @@ verified corpus is M-WiFi's 84 / 28. **No verified system reports per-second
 accuracy against in-room camera truth, and none fuses motion and breathing
 with an HMM** — DeMan ORs two detectors, M-WiFi runs one classifier per
 window, WiSH and Sensors 2026 add minimum-duration or morphological filters,
-FRID pairs a short- and a long-term test. Our 80–83 % balanced per-second
-accuracy at 98 % empty specificity is not comparable to those numbers and
-not shown worse by them; the "5 consecutive windows" and "P90 over 60 s"
-rules are the published post-filter type. To become comparable: report
-per-window accuracy at 10 / 30 / 60 s beside per-second, under
-leave-one-day-out splits.
-
-## Ranked menu
-
-Ordered by strength of verified evidence and ease of testing on captures we
-already have. A menu, not a decision.
-
-1. **WiDetect lag-1 ACF** on the detrended ratio level series with a
-   Q-function threshold. The only noise-invariant statistic found. Risk:
-   coloured or bursty noise on bad days, small F_eff.
-2. **DeMan-style consistency test and 20–30 s windows** in the breathing
-   detector. Aims at both FarSense failures — weak single peaks and the
-   7.5–10.9 rpm artefact. Risk: amplitude-only source, cooperative subjects.
-3. **M-WiFi feature set over 30–60 s + per-link-state re-fit** from
-   camera-verified transitions. The only published route aimed at seated
-   recall. Risk: window length costs per-second resolution.
-4. **VE-Otsu per-capture threshold with a bimodality guard.** Handles
-   within-day drift. Risk: unimodal captures; the guard is mandatory.
-5. **FRID adjacent-window CoV ratio** as a transition detector feeding a
-   state machine. Risk: blind to continuous occupancy, spikes on steps.
-6. **WiSH-style camera-confirmed empty-reference refresh**, triggered by a
-   link-state change. Cheapest; a workaround.
-7. **Ratio-phase variants of every feature.** Risk: never tested seated.
-
-Heartbeat is deprioritised: no claim about it survived, and nothing citable
-exists on feasibility at 42 Hz on a 2×1 link.
-
-## Two measurements that decide the route
-
-Both on captures we have.
-
-1. **Is the empty-room ratio noise temporally white at 42 Hz on both kinds
-   of day?** Lag-1 ACF of the detrended ratio in camera-empty windows on
-   09-21 (clean) and 09-16/17 (noisy). If it sits at −1/T ± 1/√(F_eff·T) on
-   both, the WiDetect route solves the baseline problem; if the noisy floor
-   is coloured, it does not, and step gating or a refreshed reference are
-   what remain.
-2. **What is F_eff on our link**, and is it large enough that a Q-function
-   threshold gives a usable false-alarm rate at T ≈ 42 without pushing η
-   above the seated signal?
+FRID pairs a short- and a long-term test. The final model is scored per
+61-s window, leave-one-environment-out (the net never saw the judged room),
+against the GT labels in `data/`, with the scenario sessions scored every 5 s
+(`experiments/final_window_swa_20261130/README.md`). That is closer to
+M-WiFi's cross-house protocol than to the within-environment figures above,
+and still not comparable one to one with any of them.
 
 ## Refuted, and not answered
 
@@ -373,10 +336,10 @@ found" is weak evidence throughout.
 
 Asked after the survey: is there work on telling a person from a non-human
 mover (pet, fan, robot vacuum) with CSI? The session's search budget was
-spent by then, so this is one verified source, not a survey; the planned
-experiment in `docs/plans/nonhuman_motion_plan.pdf` (fixed and oscillating
-fan, robot vacuum, with and without a seated person) is the measurement
-that will answer it for this room.
+spent by then, so this is one verified source, not a survey. The fan and
+robot-vacuum captures recorded afterwards in every room, with and without a
+person, are the measurement that answered it for these rooms (the final
+model's machine channels, next section).
 
 **Zhu, Hu, Wu, Wang, Wang, Liu. Scaling WiFi Sensing for Ubiquitous Home
 Monitoring: Lessons from Real-World Deployment on Millions of Devices. arXiv
@@ -388,12 +351,37 @@ classifier … reduces non-human false alarms from 63.1 % to 8.4 %", with
 abstract was read; the classifier's features and the truth protocol are not
 yet extracted, and the figures are the vendor's own. What it establishes is
 that at scale, **two thirds of motion alarms in homes were non-human before
-the classifier** — the plan's H3 (robot vacuum fires the motion channel) is
-the expected outcome, not a corner case, and a motion-only rule cannot be
-the final verdict in a room with such movers. Still to acquire: the paper's
+the classifier** — a robot vacuum firing the motion channel is the
+expected outcome, not a corner case, and a motion-only rule cannot be the
+final verdict in a room with such movers. Not acquired: the paper's
 reference list on this point, and any CSI work that uses the breathing
 channel as the human check (a fan has no 10–30 rpm line; an oscillating fan
-at 5–10 s per sweep does, which is the plan's H2).
+at 5–10 s per sweep does).
+
+## Where the final model landed
+
+The final model (`backend/tfm_phys.py`) answers the survey's problems this
+way; the numbers are in `experiments/final_window_swa_20261130/`.
+
+- **Baseline.** Neither a noise-invariant statistic nor a per-capture
+  threshold: an operational recalibration, WiSH / M-WiFi style. Each room
+  has five empty reference minutes (the install minutes, or label-free
+  low-P5 minutes), and every channel is calibrated as log, minus their
+  median, divided by their MAD shrunk halfway to the training rooms'. The
+  Realtime tab takes a new install reference on request.
+- **Seated occupant.** The longer-window, consistency route of DeMan and
+  M-WiFi rather than a per-second rule: a 61-s window, breathing evidence
+  from FarSense (`pk_w`, `rpm`; see [`farsense.md`](farsense.md)) and from
+  the strongest breathing line (`bs_w`, `bs_f`), and slow sub-wavelength
+  growth (`lgrow`), all read together by a small Transformer instead of
+  thresholded one by one.
+- **The ratio** is the base signal of every channel, as the survey
+  recommends.
+- **Non-human movers.** Channels for what a machine does and a person does
+  not: the step at one fan swing period (`sT`), the share of the change
+  locked to the swing phase (`swing_ab`, `plf_res`, `plf_g`), and the motion
+  left after a compact scatterer's few strongest patterns are projected out
+  (`g15_res`, `u_g15v`).
 
 ## Sources
 

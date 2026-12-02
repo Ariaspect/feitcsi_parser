@@ -43,9 +43,8 @@ from typing import NamedTuple
 import numpy as np
 
 from . import agc, mtk, presence
-from . import lgproc
 from .batch import decode_frames as _decode_feitcsi
-from .cir import CIR_SCALE_DB, CIR_TAP_METRES, cir_relative_db, cir_rows
+from .cir import cir_relative_db, cir_rows
 from .index import FrameIndex
 from .doppler import (
     DEFAULT_MAX_GAP_FRACTION,
@@ -55,7 +54,7 @@ from .doppler import (
     stft_average,
     uniform_grid,
 )
-from .phase import detrend_subcarrier, unwrap_subcarrier, unwrap_time
+from .phase import unwrap_time
 from .spectro import coherent_gain, stft_complex
 from .ratio import (
     CONTEXT_FRAMES,
@@ -107,14 +106,7 @@ BASE_METRICS = ("amplitude", "phase", "csi_ratio_amplitude", "csi_ratio_phase")
 # Derived blocks are computed from decoded blocks rather than from the
 # payload, and only when actually requested — an unopened derived panel costs
 # nothing.
-#
-# The ratio gets unwrap but no detrend: rx1/rx0 already cancels the common
-# per-packet offset and slope, so fitting and subtracting a line there would
-# remove signal rather than nuisance. See backend/phase.py.
 DERIVED_METRICS: dict[str, Derived] = {
-    "phase_unwrapped": Derived(("phase",), unwrap_subcarrier),
-    "phase_detrended": Derived(("phase",), detrend_subcarrier),
-    "csi_ratio_phase_unwrapped": Derived(("csi_ratio_phase",), unwrap_subcarrier),
     # Both corrected metrics take phase *and* amplitude. The swap negates both,
     # and only the amplitude says which side of a boundary is the right way up
     # — its profile shape is fixed by the antennas, not by the moving channel.
@@ -164,11 +156,7 @@ DERIVED_METRICS: dict[str, Derived] = {
     ),
 }
 
-# The vendored parser's own planes. Not derived from ours: they come out of
-# its functions over the same reader, so they are decoded on their own path.
-LG_METRICS = lgproc.LG_METRICS
-
-TILE_METRICS = BASE_METRICS + tuple(DERIVED_METRICS) + LG_METRICS
+TILE_METRICS = BASE_METRICS + tuple(DERIVED_METRICS)
 
 
 def metric_rows(metric: str, index: FrameIndex | mtk.MTKIndex) -> int:
@@ -211,9 +199,11 @@ AGC_BASE_METRICS = ("amplitude",)
 def _agc_affected(metric: str) -> bool:
     """True if *metric* or anything it is derived from carries the correction.
 
-    Recursive for the same reason ``_needs_reference`` is: ``csi_cir`` is
-    built on ``amplitude``, so a corrected amplitude changes it, and it has to
+    Recursive for the same reason ``_needs_reference`` is: a derived metric
+    built on ``amplitude`` would change with a corrected amplitude and has to
     be keyed on the table it was built under without anyone wiring it by hand.
+    None is today (``csi_cir`` is built on the ratio), so only ``amplitude``
+    itself carries it.
     """
     if metric in AGC_BASE_METRICS:
         return True
@@ -225,7 +215,7 @@ def _agc_affected(metric: str) -> bool:
 
 # Metrics aggregated by max-hold within a display column. Everything else is
 # nearest-frame: a maximum over angles is meaningless, and that holds for the
-# unwrapped views too — an unwrapped row is still a phase curve, just one
+# time-unwrapped view too — an unwrapped row is still a phase curve, just one
 # whose branch cuts have been removed.
 MAX_HOLD_METRICS = (
     "amplitude",
@@ -250,20 +240,11 @@ MAX_HOLD_METRICS = (
 # on the circle, and linear interpolation would walk the *long* way around
 # and report something near 0. The gap-fill below detours through
 # exp(i*angle) for these so it interpolates along the circle instead of
-# through the cut. Every other metric here — including the *_unwrapped and
-# *_detrended views, whose whole point is to no longer be an angle on a
-# circle — is a plain number and takes ordinary linear interpolation.
-CIRCULAR_METRICS = ("phase", "csi_ratio_phase", "csi_ratio_phase_corrected", "lg_conj_phase")
+# through the cut. Every other metric here — including the time-unwrapped
+# view, whose whole point is to no longer be an angle on a circle — is a plain
+# number and takes ordinary linear interpolation.
+CIRCULAR_METRICS = ("phase", "csi_ratio_phase", "csi_ratio_phase_corrected")
 
-# Maximum frames decoded per /api/tile request. When the requested time range
-# holds more frames than this, stride-sample approximately BUDGET frames evenly
-# across the range and mark the tile as sampled (X-Tile-Exact: 0).
-#
-# A sampled max-hold can miss transients that a full decode would catch —
-# that is the price of a bounded request.  X-Tile-Exact lets the UI say so
-# rather than silently lying.  Zooming in shrinks the range until it fits the
-# budget and the tile becomes exact; that is the intended interaction.
-TILE_FRAME_BUDGET = 8192
 
 # ----------------------------------------------------------------------- #
 #  The lattice                                                            #
@@ -797,17 +778,6 @@ def reset_tile_caches() -> None:
 # ----------------------------------------------------------------------- #
 
 
-def _block_frame_count(index: FrameIndex, block_idx: int) -> int:
-    """Frames currently held by *block_idx*.
-
-    A block that is already full returns BLOCK_SIZE for the rest of the
-    process's life, which is what lets a completed block stay cached while a
-    growing capture appends to the tail.
-    """
-    start = block_idx * BLOCK_SIZE
-    return max(0, min(BLOCK_SIZE, index.count - start))
-
-
 def _decode_block_cached(
     path: Path,
     index: FrameIndex,
@@ -892,16 +862,6 @@ def _decode_block_cached(
     block_start = block_idx * BLOCK_SIZE
     block_end = block_start + n_block
     block_ids = np.arange(block_start, block_end)
-
-    if metric in LG_METRICS:
-        planes = lgproc.decode_block(path, index, block_ids, interpolate=interpolate)
-        for m, arr in planes.items():
-            _block_cache.put(
-                (str(path), m, block_idx, n_block, interpolate, None), arr
-            )
-        with _block_cache._lock:
-            _block_cache.frames_decoded += len(block_ids)
-        return planes[metric]
 
     amp, phase, ratio_amp, ratio_phase = decode_frames(
         path, index, block_ids, interpolate=interpolate
@@ -1144,7 +1104,6 @@ def _interpolate_time_gaps(
 DOPPLER_COMPLEX_METRIC = "csi_ratio_complex"
 DOPPLER_METRICS: tuple[str, ...] = (
     DOPPLER_COMPLEX_METRIC,
-    "amplitude",
     "csi_ratio_phase_time_unwrapped",
 )
 
@@ -1504,23 +1463,19 @@ def _decode_for_doppler(
     return np.concatenate(rows, axis=0)
 
 
-# The two planes the presence detector needs, and the reason both are the
-# *raw* ones: the detector reads the ratio as the NIC delivered it, with no
-# orientation inferred on its behalf. What that costs is known and not small.
-# rx0 and rx1 trade places on some frames, and uncorrected, 1.2% of
-# frame-to-frame steps in the ratio phase exceed pi outright. A pi step is a
-# broadband impulse with plenty of energy inside 0.1-0.6 Hz -- the band
-# respiration lives in -- so periodicity read off this grid can be
-# manufactured by the decode rather than by a chest. Motion level inherits the
-# same impulses as spurious energy. Treat a verdict from a capture with
-# frequent swaps as unproven, and compare against the corrected metrics in the
-# ratio panels before believing it. See backend.ratio.
+# The two planes the complex ratio is rebuilt from (the complex Doppler panel),
+# and the reason both are the *raw* ones: the ratio is read as the NIC
+# delivered it, with no orientation inferred on its behalf. What that costs is
+# known: on Intel captures rx0 and rx1 trade places on some frames, and
+# uncorrected, 1.2% of frame-to-frame steps in the ratio phase exceed pi
+# outright -- a broadband impulse with energy inside 0.1-0.6 Hz, the band
+# respiration lives in. MediaTek captures do not swap. See backend.ratio.
 #
 # The pair moves together on purpose. A swap negates the phase *and* the dB
 # amplitude, so correcting one plane and not the other would pair a flipped
 # amplitude with an unflipped phase and produce a complex ratio the radio
 # never saw -- worse than either choice made consistently.
-PRESENCE_METRICS: tuple[str, str] = (
+RATIO_PLANES: tuple[str, str] = (
     "csi_ratio_amplitude",
     "csi_ratio_phase",
 )
@@ -1539,7 +1494,7 @@ def _complex_ratio_series(
     """Decode ``frame_ids`` into the complex CSI ratio, frame by frame.
 
     The one place the ratio is rebuilt from its two stored planes, so the
-    presence strip and the complex Doppler panel cannot end up looking at
+    complex Doppler panel and any other reader cannot end up looking at
     different series -- same metrics, same reference gate, same rule about
     which frames are allowed to stay.
 
@@ -1556,194 +1511,20 @@ def _complex_ratio_series(
             path, index, path.stat().st_size, mimo=mimo, source_mac=source_mac,
             interpolate=interpolate,
         )
-        if any(_needs_reference(m) for m in PRESENCE_METRICS)
+        if any(_needs_reference(m) for m in RATIO_PLANES)
         else None
     )
     amplitude_db = _decode_for_doppler(
-        path, index, frame_ids, PRESENCE_METRICS[0], reference, interpolate
+        path, index, frame_ids, RATIO_PLANES[0], reference, interpolate
     )
     phase_rad = _decode_for_doppler(
-        path, index, frame_ids, PRESENCE_METRICS[1], reference, interpolate
+        path, index, frame_ids, RATIO_PLANES[1], reference, interpolate
     )
     ratio = presence.complex_ratio(amplitude_db, phase_rad)
 
     usable = np.isfinite(ratio).any(axis=1)
     times = np.asarray(times, dtype=float)[: ratio.shape[0]][usable]
     return ratio[usable], times, int(usable.size - int(usable.sum()))
-
-
-def _presence_grid(
-    path: Path,
-    t0: float,
-    t1: float,
-    *,
-    mimo: tuple[int, int] | None,
-    source_mac: str | None,
-    interpolate: bool,
-) -> tuple[np.ndarray, np.ndarray, float, np.ndarray, np.ndarray, np.ndarray, int]:
-    """Decode one time range into the uniform complex ratio the detector wants.
-
-    Factored out because the empty-room reference has to travel the same road
-    as the range it is the reference for. A reference decoded any other way --
-    a different filter, a different gap policy, a different sample grid --
-    would differ from the measurement by the decode rather than by the room,
-    and every dB of that difference would read as an occupant.
-
-    Returns the grid, its ``fabricated`` mask, the sample rate, the grid
-    times, the usable frame times, all frame times in the file, and the count
-    of frames that carried no ratio at all.
-    """
-    index = get_index(path)
-    times_all = np.asarray(index.times, dtype=float)
-    mask = index.filter_mask(mimo=mimo, source_mac=source_mac)
-
-    frame_ids = np.flatnonzero(mask & (times_all >= t0) & (times_all <= t1))
-    if frame_ids.size < 2:
-        raise ValueError("fewer than 2 frames in range")
-
-    ratio, times, n_no_ratio = _complex_ratio_series(
-        path, index, frame_ids, times_all[frame_ids], interpolate,
-        mimo=mimo, source_mac=source_mac,
-    )
-    if times.size < 2:
-        raise ValueError("no frames in range carry a two-antenna CSI ratio")
-
-    filtered_times = times_all[mask]
-    _, fs = uniform_grid(filtered_times if filtered_times.size >= 2 else times)
-    step = 1.0 / fs
-    n_grid = int(np.floor((times[-1] - times[0]) / step)) + 1
-    grid_times = times[0] + np.arange(n_grid, dtype=float) * step
-
-    # Resampled as two real planes rather than as a phase: interpolating a
-    # wrapped phase across the +/-pi seam averages the two ends of the circle
-    # and lands halfway round it. The angle is taken afterwards, downstream.
-    gap_limit = gap_limit_for(times)
-    real, fabricated = resample_uniform(times, ratio.real, grid_times, gap_limit)
-    imag, _ = resample_uniform(times, ratio.imag, grid_times, gap_limit)
-
-    return (
-        real + 1j * imag,
-        fabricated,
-        fs,
-        grid_times,
-        times,
-        times_all,
-        n_no_ratio,
-    )
-
-
-def compute_presence(
-    path: Path,
-    t0: float,
-    t1: float,
-    *,
-    channel: str = "complex",
-    window_seconds: float = presence.DEFAULT_WINDOW_SECONDS,
-    hop_seconds: float = presence.DEFAULT_HOP_SECONDS,
-    rate_band_rpm: tuple[float, float] = presence.DEFAULT_RATE_BAND_RPM,
-    bandpass_hz: tuple[float, float] = presence.DEFAULT_BANDPASS_HZ,
-    motion_frac_lo: float = presence.DEFAULT_MOTION_FRAC_LO,
-    motion_frac_hi: float = presence.DEFAULT_MOTION_FRAC_HI,
-    max_gap_fraction: float = DEFAULT_MAX_GAP_FRACTION,
-    smooth_windows: int = presence.DEFAULT_SMOOTH_WINDOWS,
-    present_threshold: float = presence.DEFAULT_PRESENT_THRESHOLD,
-    ref_t0: float | None = None,
-    ref_t1: float | None = None,
-    ref_path: Path | None = None,
-    baseline_dev_k: float = presence.DEFAULT_BASELINE_DEV_K,
-    motion_ratio_hi: float = presence.DEFAULT_MOTION_RATIO_HI,
-    mimo: tuple[int, int] | None = None,
-    source_mac: str | None = None,
-    interpolate: bool = True,
-) -> dict:
-    """Motion level and static-presence verdicts for a time range.
-
-    ``ref_t0``/``ref_t1`` name a stretch of *known-empty* capture, optionally
-    from another file via ``ref_path``. Without them the detector can report
-    motion but never absence -- see ``presence.classify``. The reference is
-    decoded through exactly this same path so that a dropout, a MIMO filter or
-    an interpolation choice cannot mean one thing in the reference and another
-    in the range measured against it.
-
-    Returns the ``presence_windows`` result with its window centres moved onto
-    the capture's own clock, plus the metadata a caller needs to draw it.
-
-    Shares ``compute_doppler``'s shape deliberately -- the same index, the same
-    filter mask, the same block cache, the same uniform grid -- so a presence
-    panel and a spectrogram over one window decode the capture once between
-    them, and so the two panels can never disagree about what a dropout is.
-
-    The sample rate comes from the whole filtered capture rather than from the
-    frames in view, for the reason spelled out in ``compute_doppler``: a short
-    slice containing a burst reports a rate the capture never ran at, and
-    every frequency-derived quantity below -- the respiration band, the
-    autocorrelation lags, the reported rate in rpm -- would be scaled by it.
-    """
-    grid, fabricated, fs, grid_times, times, times_all, n_no_ratio = _presence_grid(
-        path, t0, t1, mimo=mimo, source_mac=source_mac, interpolate=interpolate,
-    )
-
-    ref_summary = None
-    if ref_t0 is not None or ref_t1 is not None:
-        if ref_t0 is None or ref_t1 is None:
-            raise ValueError("ref_t0 and ref_t1 must be given together")
-        ref_file = path if ref_path is None else ref_path
-        # ref_t0/ref_t1 may each be a scalar or a matching sequence: a room
-        # that changes across a capture needs every stretch it was empty for,
-        # not just the first. Each is loaded and windowed separately -- see
-        # presence.presence_reference for why they are not concatenated.
-        starts = list(ref_t0) if isinstance(ref_t0, (list, tuple)) else [ref_t0]
-        ends = list(ref_t1) if isinstance(ref_t1, (list, tuple)) else [ref_t1]
-        if len(starts) != len(ends):
-            raise ValueError("ref_t0 and ref_t1 must name the same number of ranges")
-        ref_grids = []
-        ref_fs = None
-        for a0, a1 in zip(starts, ends):
-            if not a1 > a0:
-                raise ValueError(f"ref_t1 must exceed ref_t0, got {a0} and {a1}")
-            g, _, f, _, _, _, _ = _presence_grid(
-                ref_file, a0, a1,
-                mimo=mimo, source_mac=source_mac, interpolate=interpolate,
-            )
-            if g.shape[1] != grid.shape[1]:
-                raise ValueError(
-                    f"the reference range has {g.shape[1]} subcarriers and this "
-                    f"range has {grid.shape[1]} -- profiles cannot be compared bin for bin"
-                )
-            ref_grids.append(g)
-            ref_fs = f if ref_fs is None else ref_fs
-        ref_summary = presence.presence_reference(
-            ref_grids, ref_fs,
-            window_seconds=window_seconds, hop_seconds=hop_seconds,
-        )
-
-    result = presence.presence_windows(
-        grid,
-        fs,
-        fabricated=fabricated,
-        channel=channel,
-        window_seconds=window_seconds,
-        hop_seconds=hop_seconds,
-        rate_band_rpm=rate_band_rpm,
-        bandpass_hz=bandpass_hz,
-        motion_frac_lo=motion_frac_lo,
-        motion_frac_hi=motion_frac_hi,
-        max_gap_fraction=max_gap_fraction,
-        smooth_windows=smooth_windows,
-        present_threshold=present_threshold,
-        reference=ref_summary,
-        baseline_dev_k=baseline_dev_k,
-        motion_ratio_hi=motion_ratio_hi,
-    )
-
-    # Window centres arrive relative to the grid; the caller draws them on the
-    # capture's clock, shared with every other panel.
-    result["time_s"] = grid_times[0] + result["time_s"]
-    result["frames_used"] = int(times.size)
-    result["frames_without_ratio"] = int(n_no_ratio)
-    result["t_min"] = float(times_all[0]) if times_all.size else 0.0
-    result["t_max"] = float(times_all[-1]) if times_all.size else 0.0
-    return result
 
 
 # ----------------------------------------------------------------------- #
@@ -1863,15 +1644,6 @@ def _decode_selection(
             path, index, frame_ids, metric, reference, interpolate=interpolate,
             gain=gain,
         )
-    if metric in LG_METRICS:
-        # The vendored parser's planes are not derived from ours, so a
-        # non-contiguous selection is decoded on its own path too. Its
-        # arithmetic is per frame, which is what makes that safe: nothing here
-        # compares a row with its neighbour.
-        return lgproc.decode_block(
-            path, index, frame_ids, interpolate=interpolate
-        )[metric]
-
     amp, phase, ratio_amp, ratio_phase = decode_frames(
         path, index, frame_ids, interpolate=interpolate
     )

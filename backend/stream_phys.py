@@ -1,12 +1,12 @@
-"""Streaming seq15pwu / seq13pw (user 2026-11-17, full deployment test): the board captures all the time and every
-5 s judges the last minute, keeping what it can in memory instead of reading a capture file per judgment.
+"""Streaming the final model (user 2026-11-17, full deployment test): the board captures all the time and every 5 s
+judges the last minute, keeping what it can in memory instead of reading a capture file per judgment.
 
 A window here is what a one-minute capture was in training: the frames from the first one at or after
 ``t_end - WINDOW_S`` up to ``WINDOW_S`` past it, times counted from that first frame, the uniform set (dominant MAC,
 ``framediff.STRICT_MIMO`` when present, full width) chosen inside the window, structural nulls filled over the
-window's frames. On that, ``tfm_phys_fast.series_grid``, the model's calibration and ``tfm_phys.predict``: for seq13pw
-the final model (one net over the whole window), for seq15pwu the 5-seed mean. The window's CSI rate is in the series
-(``rate_hz``); the callers do not judge a window under ``tfm_phys.MIN_RATE_HZ``.
+window's frames. On that, ``tfm_phys_fast.series_grid``, the model's calibration and ``tfm_phys.predict`` (one net over
+the whole window). The window's CSI rate is in the series (``rate_hz``); the callers do not judge a window under
+``tfm_phys.MIN_RATE_HZ``.
 
 What is kept between judgments (``FrameRing``): each frame's stamp, MIMO mode, MAC, width and its decoded CSI before
 the null fill (``tfm_phys_fast.decode_raw2``), decoded once as it arrives; frames older than the window are dropped. The CSI is
@@ -15,9 +15,9 @@ Everything that depends on the whole window (uniform set, null fill, live bins, 
 breathing lines) is recomputed per judgment, so a judgment equals ``tfm_phys_fast.series`` on a one-minute capture
 holding the same frames.
 
-Calibration is the deployment's own: ``Reference`` from install empty minutes of the room (fixed5: five), the
-model's log channels logged, median / MAD x 1.4826 per channel over every second, shrunk halfway to the fold's pool
-(``tfm_phys.calibrate``'s arithmetic with the room's stats in place of the logged references).
+Calibration is the deployment's own: ``Reference`` from install empty minutes of the room (five), the model's log
+channels logged, median / MAD x 1.4826 per channel over every second, shrunk halfway to the fold's pool
+(``tfm_phys.calibrate``'s arithmetic with the room's stats in place of the fold's reference minutes).
 """
 
 from __future__ import annotations
@@ -72,9 +72,11 @@ class FrameRing:
             self._chunks.pop(0)
 
     def last_stamp(self) -> int | None:
+        """The newest frame's stamp (ms), or None when empty."""
         return int(self._chunks[-1]["stamp"].max()) if self._chunks else None
 
     def nbytes(self) -> int:
+        """Bytes of decoded CSI held."""
         return sum(c["raw"].nbytes for c in self._chunks)
 
     def window(self, end_stamp: int, window_s: float = WINDOW_S) -> dict[str, Any] | None:
@@ -137,6 +139,7 @@ class Reference:
 
 
 def _log(X: np.ndarray, m: dict[str, Any]) -> np.ndarray:
+    """X with the model's log channels logged."""
     x = X.copy()
     lg = [m["channels"].index(c) for c in m["log_channels"]]
     with np.errstate(invalid="ignore"):
@@ -176,4 +179,5 @@ def series_at(ring: FrameRing, end_stamp: int | None, model: str, timings: dict[
 
 
 def judge(X: np.ndarray, ref: Reference, fold: str) -> dict[str, Any]:
+    """``tfm_phys.predict``'s verdict of a raw (C, 61) input calibrated with ``ref``."""
     return TP.predict(calibrate(X, ref, fold), np.isfinite(X), ref.model, fold)
