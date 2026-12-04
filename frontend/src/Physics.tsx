@@ -6,7 +6,7 @@ import { fetchTfmPhys, type TfmPhys } from "./api";
 import { Chart } from "./Chart";
 import { PERSON, VerdictChip, WindowNav, bridge, finite, sparse } from "./ModelCommon";
 
-// The Physics tab (/api/tfm-phys): the final model -- seq13pw, 13F on the Realtime tab -- on one 61-s window of the
+// The Physics tab (/api/tfm-phys): the final model on one 61-s window of the
 // open capture. Its 13 per-second channels, raw and calibrated against the room's reference minutes, and its verdict:
 // one Transformer net (seed 0) trained on the whole window with SWA, person if P > 0.5. A window under 30 Hz is
 // flagged: training left such windows out, and the streaming deployment does not judge them.
@@ -19,7 +19,7 @@ const DESCRIPTION: Record<string, string> = {
     "blade vibration, a moving vacuum (more than λ/2 within 0.25 s) and noise stay flat. Empty room and static fan ≈ 0, still person 0.05–0.26.",
   g15_res:
     "2 s step of the direct-path-gated signal (g15) after its two strongest 1 s high-passed directions are projected out. " +
-    "Blades or a vacuum in one spot move only those few patterns; a person spreads over many. env1 static fan 0.028 and vacuum 0.029 ≈ empty 0.024.",
+    "Blades or a vacuum in one spot move only those few patterns; a person spreads over many.",
   sT: "Step at one swing period T. A fan alone comes back after one swing; a person does not.",
   u_g15v: "g15_res with swing_a × its swing-phase average removed too: the reflection change that is not locked to the fan's swing.",
   pk_w:
@@ -80,9 +80,9 @@ export function Physics({ path, dark }: { path: string; dark: boolean }) {
     <div className="space-y-4" ref={holder}>
       <section className="space-y-3 rounded-md border p-3">
         <div className="flex flex-wrap items-baseline gap-2">
-          <span className="text-sm font-semibold">Physics channels — the final model (seq13pw, 13F)</span>
+          <span className="text-sm font-semibold">Physics channels — the final model</span>
           <span className="text-[11px] text-muted-foreground">
-            1 token a second, one encoder layer (d 16) · one net per fold, never trained on the room it judges
+            1 token a second, one encoder layer (d 16)
             {data && (
               ` · seed ${data.model.seed}, trained on whole ${data.model.training.window_tokens}-token windows with SWA (epochs ${data.model.training.swa_epochs.join("–")})` +
               ` · one P per window, person if P > ${data.threshold} · windows under ${data.model.verdict.min_rate_hz} Hz not judged in streaming`
@@ -112,8 +112,6 @@ export function Physics({ path, dark }: { path: string; dark: boolean }) {
             </div>
             {data.room ? (
               <div className="text-[11px] text-muted-foreground">
-                room <b className="text-foreground">{data.room.room}</b> ({data.room.source}) · judged by the net trained on{" "}
-                <b className="text-foreground">{(data.verdict?.trained_on ?? []).join(" + ")}</b> — it never saw this room ·{" "}
                 <span title={data.reference ? `${data.reference.kind}: ${data.reference.minutes.join(", ")}` : undefined}>
                   {data.room.fold === "scnC" ? (
                     <>calibrated with the room&apos;s <b className="text-foreground">{refN} install empty minutes</b></>

@@ -590,7 +590,7 @@ def tfm_phys_endpoint(
     window: int = Query(0, ge=0, description="Which 61 s window: a capture under 90 s has one, [0, 61) s; a longer one has one a minute, [60w, 60w + 61) s"),
 ) -> dict:
     """The Physics tab: the final model's 13 channels (raw and calibrated) on one window and its verdict -- the net
-    that never saw the capture's room, calibrated by the fold's reference (an environment room's label-free low-P5
+    of the capture's fold, calibrated by the fold's reference (an environment room's label-free low-P5
     minutes, the scenario C session's install empty minutes). See ``backend.tfm_phys``."""
     from . import tfm_phys
 

@@ -335,7 +335,7 @@ export function CaptureDetails() {
               </div>
               <div className="space-y-1">
                 <Label htmlFor="cap-room">Room</Label>
-                <Input id="cap-room" placeholder="env2" value={form.room} onChange={(e) => setForm({ room: e.target.value })} disabled={busy} />
+                <Input id="cap-room" placeholder="living room" value={form.room} onChange={(e) => setForm({ room: e.target.value })} disabled={busy} />
               </div>
               <div className="space-y-1">
                 <Label htmlFor="cap-scenario">Scenario</Label>

@@ -310,7 +310,7 @@ accuracy against in-room camera truth, and none fuses motion and breathing
 with an HMM** — DeMan ORs two detectors, M-WiFi runs one classifier per
 window, WiSH and Sensors 2026 add minimum-duration or morphological filters,
 FRID pairs a short- and a long-term test. The final model is scored per
-61-s window, leave-one-environment-out (the net never saw the judged room),
+61-s window, leave-one-environment-out,
 against the GT labels in `data/`, with the scenario sessions scored every 5 s
 (`experiments/final_window_swa_20261130/README.md`). That is closer to
 M-WiFi's cross-house protocol than to the within-environment figures above,

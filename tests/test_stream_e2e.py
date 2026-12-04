@@ -11,8 +11,9 @@ import numpy as np
 import pytest
 
 from backend import e2e_np as N, mtk, stream_e2e as SE
+from tests.captures import capture
 
-CAP = SE.BUNDLE.parents[1] / "captures" / "20261013_120426.bin"       # an env1 minute; skipped without captures/
+CAP = capture("20261013_120426")       # an env1 minute; skipped without captures/
 needs_cap = pytest.mark.skipif(not CAP.exists(), reason="needs captures/20261013_120426.bin")
 
 

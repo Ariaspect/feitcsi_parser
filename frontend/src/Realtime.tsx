@@ -256,9 +256,8 @@ function Presence({ presence, rows, now, domain, width, dark, win, setWin }: {
         />
         <div className="space-y-0.5 text-[11px] leading-snug text-muted-foreground">
           <div>
-            Every {presence.hop_s} s the last {presence.window_s} s window is judged · trained on{" "}
-            {presence.trained_on.join(" + ")} · calibrated on this room&apos;s {presence.install_minutes} install empty
-            minutes · occupied when P &gt; {presence.threshold} (the final model: one net over the whole window) · a
+            Every {presence.hop_s} s the last {presence.window_s} s window is judged · calibrated on the room&apos;s{" "}
+            {presence.install_minutes} install empty minutes · occupied when P &gt; {presence.threshold} (the final model: one net over the whole window) · a
             window under {presence.min_rate_hz} Hz is not judged. A person shows within about {presence.hop_s} s of
             arriving; &quot;empty&quot; needs a whole empty minute.
           </div>

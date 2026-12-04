@@ -4,7 +4,7 @@ always-on board stream -- every 5 s the last 61 s, the same windows as the final
 Model (bundle ``backend/e2e_deploy``, made by experiments/e2e/deploy_bundle_xt.py on lg: the deck's E2E model, the same
 architecture refit on the all-data training set, sbo.B.lfhftl.st16.att.noaug.xt): spectral branches lf / hf / tl
 on 15-bin subsets (every 16th grid bin), test inputs 3 crops (0 / 10 / 20 s) x bin offsets 0 / 8 x seeds 0-2, person
-if the mean logit > 0. ``fold`` picks the weights: the room the model never saw (env1, env2, env3, env3-1) or scnC
+if the mean logit > 0. ``fold`` picks the weights: a leave-one-out fold (env1, env2, env3, env3-1) or scnC
 (env1 + env2).
 
 The input of a window is ``e2e_np.prep_cols`` of a one-minute capture holding the same frames: the frames are the

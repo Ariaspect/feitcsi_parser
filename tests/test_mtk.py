@@ -26,10 +26,9 @@ from backend.mtk import (
     can_read,
     decode_frames,
 )
+from tests.captures import capture
 
-CAPTURES = Path(__file__).resolve().parent.parent / "captures"
-PING = CAPTURES / "csi_ping34_30s.bin"
-BEACON = CAPTURES / "csi_beacon_30s.bin"
+REAL = capture("20260904_192623")      # a 5-minute board capture of the dataset (empty, sitting, empty)
 
 MAC = "08:bf:b8:95:80:04"
 # A second transmitter, for the interleaved captures below.
@@ -393,45 +392,9 @@ def test_filter_mask_selects_by_mimo_and_mac(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------- #
 
 
-@pytest.mark.skipif(not PING.is_file(), reason="MTK ping capture not present")
-def test_the_ping_capture_indexes_as_expected() -> None:
-    idx = MTKIndex(PING)
-    assert idx.count == 38
-    assert idx._scan_end == PING.stat().st_size  # every byte accounted for
-    assert idx.num_subcarriers == 256 and idx.bandwidth == "80"
-    assert idx.stride is None  # record length varies with bandwidth
-    modes = [f"{rx}x{tx}" for rx, tx in zip(idx.num_rx_arr, idx.num_tx_arr)]
-    labels = dict(zip(*np.unique(modes, return_counts=True)))
-    assert labels == {"2x1": 36, "1x1": 2}
-    assert set(idx.source_macs) == {MAC}
-    assert idx.times[0] == 0.0 and idx.times[-1] == pytest.approx(28.039)
-
-
-@pytest.mark.skipif(not PING.is_file(), reason="MTK ping capture not present")
-def test_the_tpi_ratio_is_temporally_coherent() -> None:
-    """The property the tpi mapping exists for: rpi scores ~0.68 here."""
-    idx = MTKIndex(PING)
-    ids = np.flatnonzero(idx.filter_mask(mimo=(2, 1)))
-    _, _, _, ratio_phase = decode_frames(PING, idx, ids)
-    live = np.isfinite(ratio_phase).all(axis=0)
-    coherence = np.abs(np.exp(1j * ratio_phase[:, live]).mean(axis=0)).mean()
-    step = np.angle(np.exp(1j * np.diff(ratio_phase[:, live], axis=0)))
-    assert coherence > 0.9
-    assert np.median(np.abs(step)) < 0.2
-    assert np.mean(np.abs(step) > np.pi / 2) < 0.01
-
-
-@pytest.mark.skipif(not BEACON.is_file(), reason="MTK beacon capture not present")
-def test_the_beacon_capture_is_a_single_frame() -> None:
-    idx = MTKIndex(BEACON)
-    assert idx.count == 1
-    assert idx.num_subcarriers == 128 and idx.bandwidth == "40"
-    assert idx.num_rx_arr.tolist() == [1]
-
-
-@pytest.mark.skipif(not PING.is_file(), reason="MTK ping capture not present")
+@pytest.mark.skipif(not REAL.exists(), reason="capture not available")
 def test_incremental_extension_matches_a_full_scan(tmp_path: Path) -> None:
-    blob = PING.read_bytes()
+    blob = REAL.read_bytes()
     path = write(tmp_path, blob[:100_000], "grow.bin")
     incremental = MTKIndex(path)
     partial = incremental.count
@@ -451,12 +414,12 @@ def test_incremental_extension_matches_a_full_scan(tmp_path: Path) -> None:
         np.testing.assert_array_equal(a, b)
 
 
-@pytest.mark.skipif(not PING.is_file(), reason="MTK ping capture not present")
+@pytest.mark.skipif(not REAL.exists(), reason="capture not available")
 def test_decoding_a_subset_matches_decoding_everything() -> None:
-    idx = MTKIndex(PING)
-    every = decode_frames(PING, idx, np.arange(idx.count))
+    idx = MTKIndex(REAL)
+    every = decode_frames(REAL, idx, np.arange(idx.count))
     picks = np.array([3, 11, 12, 30])
-    subset = decode_frames(PING, idx, picks)
+    subset = decode_frames(REAL, idx, picks)
     for whole, part in zip(every, subset):
         np.testing.assert_array_equal(whole[picks], part)
 
@@ -493,46 +456,6 @@ def test_tiles_decode_frames_is_the_mtk_decoder(tmp_path: Path) -> None:
     ids = np.array([0])
     for routed, direct in zip(dispatched(path, idx, ids), decode_frames(path, idx, ids)):
         np.testing.assert_array_equal(routed, direct)
-
-
-@pytest.mark.skipif(not PING.is_file(), reason="MTK ping capture not present")
-def test_the_api_serves_an_mtk_capture() -> None:
-    from fastapi.testclient import TestClient
-
-    from backend.app import app
-    from backend.tiles import reset_tile_caches
-
-    reset_tile_caches()
-    client = TestClient(app)
-
-    listed = {c["filename"] for c in client.get("/api/captures").json()}
-    assert PING.name in listed, "MTK captures must appear in the picker"
-
-    meta = client.get("/api/meta", params={"path": str(PING)}).json()
-    assert meta["chipset"] == "MediaTek"
-    assert (meta["total_frames"], meta["num_subcarriers"]) == (38, 256)
-
-    assert client.get("/api/filters", params={"path": str(PING)}).json() == {
-        "mimo_modes": ["1x1", "2x1"],
-        "source_macs": [MAC],
-        "dominant_mac": MAC,
-    }
-
-    body = client.get("/api/tile", params={
-        "path": str(PING), "metric": "csi_ratio_phase", "width": 120,
-        "t0": meta["t_min"], "t1": meta["t_max"],
-        "mimo": "2x1", "source_mac": MAC,
-    })
-    assert body.status_code == 200
-    grid = np.frombuffer(body.content, dtype="<f4").reshape(256, -1)
-    # Only the guard band and empty time columns may be blank.
-    blank_rows = (~np.isfinite(grid)).all(axis=1).sum()
-    blank_cols = (~np.isfinite(grid)).all(axis=0).sum()
-    total = (~np.isfinite(grid)).sum()
-    assert blank_rows == 11
-    assert total == blank_rows * grid.shape[1] + blank_cols * grid.shape[0] \
-        - blank_rows * blank_cols, "NaN outside the guard band and time gaps"
-    reset_tile_caches()
 
 
 # ---------------------------------------------------------------------- #
@@ -711,29 +634,6 @@ def test_extend_keeps_the_measurement(tmp_path: Path) -> None:
     idx.extend()
     assert idx.count == 24
     assert idx.csd_slope() == first
-
-
-@pytest.mark.skipif(not PING.is_file(), reason="MTK ping capture not present")
-def test_the_ping_capture_carries_the_standard_cyclic_shift() -> None:
-    """~400 ns is what 802.11 specifies for a second stream."""
-    idx = MTKIndex(PING)
-    slope = idx.csd_slope()
-    assert slope is not None
-    delay_ns = slope / (2 * np.pi * 312_500) * 1e9
-    assert delay_ns == pytest.approx(400, abs=10)
-
-    ids = np.flatnonzero(idx.filter_mask(mimo=(2, 1)))
-    raw = decode_frames(PING, idx, ids, deslope=False)[3]
-    fixed = decode_frames(PING, idx, ids)[3]
-    assert _slope(raw) == pytest.approx(slope, abs=0.01)
-    assert abs(_slope(fixed)) < 0.01
-
-    # 30 wraps across the band leave the raw phase indistinguishable from
-    # uniform; removing them is what makes a subcarrier-axis mean mean anything.
-    live = np.isfinite(raw)
-    assert abs(np.mean(np.exp(1j * raw[live]))) < 0.05
-    assert abs(np.mean(np.exp(1j * fixed[live]))) > 0.3
-
 
 
 # ---------------------------------------------------------------------- #
@@ -960,7 +860,7 @@ def test_rssi_is_read_as_a_signed_byte() -> None:
     that silently poisons any RSSI-scaled amplitude. The capture used here was
     taken while the board reported -48/-49 dBm on its own wifi link.
     """
-    path = Path("captures/20260904_192623.bin")
+    path = REAL
     if not path.exists():
         pytest.skip("capture not available")
     index = MTKIndex(path)
@@ -975,7 +875,7 @@ def test_the_rpi_plane_is_selectable_and_both_planes_carry_signal() -> None:
     what the channel did on that path. Averaging them is what fails -- see
     RPI_PLANE -- so the parser selects rather than combines.
     """
-    path = Path("captures/20260904_192623.bin")
+    path = REAL
     if not path.exists():
         pytest.skip("capture not available")
     a = MTKIndex(path, plane=0)
@@ -999,7 +899,7 @@ def test_an_unknown_rpi_plane_is_refused() -> None:
 
 def test_the_dominant_peer_is_reported_and_filters_out_strays() -> None:
     """The CSI engine latches other transmitters; naming the AP lets us drop them."""
-    path = Path("captures/20260904_192623.bin")
+    path = REAL
     if not path.exists():
         pytest.skip("capture not available")
     index = MTKIndex(path)

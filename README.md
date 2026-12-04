@@ -488,9 +488,8 @@ Returns the window, the 13 channel names, the raw and calibrated series
 (13 × 61), the swing period and weights, the room and the fold, the reference
 minutes, the CSI rate and whether it passes 30 Hz, the verdict (`p`, `label`,
 the rooms the net was trained on), the model's identity and the GT / camera
-truth of the window. The net that judges a capture never saw its room; the
-reference is that room's label-free low-P5 minutes (environment rooms) or the
-install empty minutes (the scenario C session). See `backend/tfm_phys.py`.
+truth of the window. The reference is the room's label-free low-P5 minutes
+(environment rooms) or the install empty minutes (the scenario C session). See `backend/tfm_phys.py`.
 
 ### `GET /api/realtime/status` (the Realtime tab)
 

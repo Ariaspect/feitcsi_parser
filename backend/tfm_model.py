@@ -5,7 +5,7 @@ Linear 16 -> 1; the logit of one (2C, T) input (the calibrated channels and thei
 The training scripts check their exported weights against torch with it
 (experiments/final_window_swa_20261130/lg/scripts/export_final_model.py, export_final30_model.py).
 
-``room_for``: a capture is judged by the net that never saw its room, calibrated by that room's reference
+``room_for``: a capture is judged by its room's fold net, calibrated by that room's reference
 (``backend.tfm_phys``). Rooms: the GT table's ``env`` (data/gt_tables.csv), else the training list's
 (data/ml_heads_train.csv), else the room of the capture's day when every labelled capture that day is in one room; the
 2.6 h scenario C session (Day 1, LG 실생활룸) is the scnC fold, trained on env1 + env2. A capture of no known room has no

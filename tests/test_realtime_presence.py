@@ -12,15 +12,14 @@ from fastapi.testclient import TestClient
 
 from backend import mtk, realtime, realtime_presence as RP, stream_phys as SP, tfm_model, tfm_phys as TP, tfm_phys_fast as TF
 from backend.realtime import RealtimeMonitor
-
-ROOT = Path(__file__).resolve().parents[1]
+from tests.captures import capture
 
 
 @pytest.fixture(scope="module")
 def scnc() -> tuple[Path, mtk.MTKIndex]:
     """Scenario C's long recording and its index: a one-minute capture is 60 s, short of a complete 61 s stream
     window."""
-    path = ROOT / "captures" / f"{tfm_model.SCNC_STEM}.bin"
+    path = capture(tfm_model.SCNC_STEM)
     if not path.exists():
         pytest.skip("no scenario C recording on this machine")
     return path, mtk.MTKIndex(path)

@@ -8,13 +8,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.app import app
+from tests.captures import capture
 
-CAPTURES = Path(__file__).resolve().parent.parent / "captures"
 client = TestClient(app)
 
 
 def test_a_labelled_run_publishes_detections_and_its_protocol() -> None:
-    path = CAPTURES / "20260904_192623.bin"
+    path = capture("20260904_192623")
     if not path.exists():
         pytest.skip("labelled capture not available")
     body = client.get("/api/labels", params={"path": str(path)}).json()
@@ -35,11 +35,8 @@ def test_a_labelled_run_publishes_detections_and_its_protocol() -> None:
     assert any(present["present"])
 
 
-def test_an_unlabelled_capture_is_not_an_error() -> None:
-    path = CAPTURES / "20260827_165125.bin"
-    if not path.exists():
-        pytest.skip("capture not available")
-    r = client.get("/api/labels", params={"path": str(path)})
+def test_an_unlabelled_capture_is_not_an_error(mtk_capture: Path) -> None:
+    r = client.get("/api/labels", params={"path": str(mtk_capture)})
     assert r.status_code == 200
     assert r.json()["present"] is None
     assert r.json()["source"] is None

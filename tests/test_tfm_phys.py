@@ -14,9 +14,9 @@ import pandas as pd
 import pytest
 
 from backend import tfm_model, tfm_phys as TP, tfm_series as TS
+from tests.captures import capture
 
 ROOT = Path(__file__).resolve().parents[1]
-CAPTURES = ROOT / "captures"
 META = json.loads((ROOT / "backend" / "tfm_phys.json").read_text())
 FINAL = ROOT / "experiments" / "final_window_swa_20261130"
 DECK_ROWS = FINAL / "lg" / "results" / "final60" / "loeo_rows.csv"
@@ -43,7 +43,7 @@ def _raw_reference_minute(fold: str, i: int) -> np.ndarray:
 def _local_stems(per_room: int = 1) -> list[str]:
     """Deck rows whose capture is on this machine, ``per_room`` per environment room."""
     rows = _deck_rows()
-    have = rows[[(CAPTURES / f"{s}.bin").exists() for s in rows.index]]
+    have = rows[[capture(s).exists() for s in rows.index]]
     stems = [s for _, g in have.groupby("room") for s in g.index[:per_room]]
     if not stems:
         pytest.skip("no capture of the deck's rows on this machine")
@@ -150,11 +150,11 @@ def test_captures_reproduce_the_decks_p() -> None:
 
     deck = _deck_rows()
     for stem in _local_stems():
-        s = TF.series(CAPTURES / f"{stem}.bin", 0.0, 61.0)
+        s = TF.series(capture(stem), 0.0, 61.0)
         assert TP.rate_ok(s["rate_hz"])
         _, v = TP.judge(TP.matrix(s["S"]), TP.MODEL, tfm_model.room_for(stem), stem)
         assert v["p"] == pytest.approx(deck.loc[stem, "p_base"], abs=1e-6), stem
-    path = CAPTURES / f"{tfm_model.SCNC_STEM}.bin"
+    path = capture(tfm_model.SCNC_STEM)
     if not path.exists():
         return
     idx, room = mtk.MTKIndex(path), tfm_model.room_for(tfm_model.SCNC_STEM)
@@ -167,7 +167,7 @@ def test_captures_reproduce_the_decks_p() -> None:
 def test_evaluate_judges_a_window_of_a_capture() -> None:
     deck = _deck_rows()
     stem = _local_stems()[0]
-    out = TP.evaluate(CAPTURES / f"{stem}.bin", 0)
+    out = TP.evaluate(capture(stem), 0)
     assert set(out) == {"window", "windows", "window_s", "channels", "rate_hz", "rate_ok", "raw", "swing_period_s",
                         "swing_a", "swing_ab", "w", "room", "reference", "reference_minute", "calibrated", "verdict",
                         "timings"}
@@ -180,7 +180,7 @@ def test_evaluate_judges_a_window_of_a_capture() -> None:
     assert out["verdict"]["p"] == pytest.approx(deck.loc[stem, "p_base"], abs=1e-6)
     assert out["verdict"]["trained_on"] == TP.DECK["folds"][fold]["trained_on"]
     with pytest.raises(ValueError, match="out of range"):
-        TP.evaluate(CAPTURES / f"{stem}.bin", 1)
+        TP.evaluate(capture(stem), 1)
 
 
 # ------------------------------------------------------------------ the board-speed series (backend.tfm_phys_fast)
@@ -188,7 +188,7 @@ from backend import af8, af8_env1 as E, breath_components as BC, farsense, mtk, 
 
 
 def _cap() -> Path:
-    return CAPTURES / f"{_local_stems()[0]}.bin"
+    return capture(_local_stems()[0])
 
 
 def test_fast_pieces_equal_the_originals() -> None:
