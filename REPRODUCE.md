@@ -51,11 +51,12 @@ npm run build                    # frontend/dist
 ## 2. 테스트
 
 ```bash
-uv run pytest -q                 # 예상: 312 passed, 20 skipped
+uv run pytest -q                 # 예상: 313 passed, 14 skipped
 npm --prefix frontend test       # 예상: 166 passed
 ```
 
-건너뛰는 20개는 실제 캡처가 필요한 시험입니다. `captures/`에 데이터셋을 연결하면(4단계) 함께 돕니다.
+건너뛰는 14개는 실제 캡처가 필요한 시험입니다. `captures/`에 데이터셋을 연결하면(4단계) 함께 돌아 327 passed가 됩니다.
+`npm run build`를 하지 않았으면 빌드한 화면을 확인하는 시험 2개가 더 건너뜁니다.
 
 ## 3. 발표 자료 숫자
 
@@ -117,7 +118,8 @@ git에 있는 같은 파일(lg에서 계산)을 덮어쓰므로 `git diff`로 �
 | `day1_windows` | n 1,877, `max_abs_dp` 4.4e-7, `verdict_flips` 0, `rate_ok` true |
 | `accuracy.env1-3` | KPI#1 96.88, KPI#2 88.31, 전체 92.11 |
 
-P 차이 1e-7 수준은 계산 순서와 BLAS 차이이고, 판정이 바뀐 창이 없어야 합니다. lg에서 110초 걸렸습니다.
+P 차이 1e-7 수준은 계산 순서와 BLAS 차이이고, 판정이 바뀐 창이 없어야 합니다. lg에서 2분 정도 걸렸습니다
+(2026-12-04, 새 HOME과 데이터 패키지로 이 명령 그대로: 위 표와 같은 값, 116초).
 
 ## 6. 재학습
 
@@ -142,8 +144,10 @@ bash $R/run.sh ~/csi-work ~/csi-train/bin/python
 (`backend/tfm_deck.npz`, `experiments/final_window_swa_20261130/models/tfm_deck30.npz`)이 모두 같다는 뜻입니다.
 
 - 30초 모델 입력(`labdata`)이 없으면 두 명령 앞에 `SKIP30=1`을 붙이고 `setup.sh`의 마지막 인자를 뺍니다. 60초 모델만 학습합니다.
-- 비트 단위 일치는 lg 환경(Intel Core Ultra 9 285K, 위 버전, torch는 cu130 빌드를 CPU로 실행)에서 확인했습니다.
-  CPU, BLAS, torch 빌드가 다르면 P가 조금 달라질 수 있고, 그러면 `compare.py`가 다른 항목을 출력합니다.
+- 비트 단위 일치는 lg(Intel Core Ultra 9 285K)에서 두 번 확인했습니다. 학습 당시 환경(Python 3.12.13, torch cu130 빌드를
+  CPU로 실행)과, 2026-12-04에 새 HOME에서 이 절의 명령 그대로 만든 환경(uv가 받은 Python 3.12.16, torch 2.14.0+cpu
+  휠, 데이터 패키지)입니다. 둘 다 `ALL EQUAL`이었고, 뒤의 것은 `setup.sh`와 `run.sh`에 5분 걸렸습니다.
+  CPU나 BLAS가 다르면 P가 조금 달라질 수 있고, 그러면 `compare.py`가 다른 항목을 출력합니다.
 - 특징 캐시(`feat`)는 이 브랜치만으로는 다시 만들 수 없습니다. 이유는 [`DELIVERABLES.md`](DELIVERABLES.md) 5절에 있습니다.
 
 ## 7. 보드 연결
@@ -169,11 +173,12 @@ bash $R/run.sh ~/csi-work ~/csi-train/bin/python
 
 ## 데이터 배치
 
-따로 받는 데이터를 아래처럼 두면 위 명령을 그대로 쓸 수 있습니다(경로는 바꿔도 됩니다).
+따로 받는 데이터 패키지(2026-12-04, 27 GB)의 `csi/` 폴더를 `/data/csi`에 두면 위 명령을 그대로 쓸 수 있습니다
+(경로는 바꿔도 됩니다). 받은 뒤 `cd /data/csi && sha256sum -c --quiet SHA256SUMS`로 확인합니다(출력이 없으면 모두 일치).
 
 ```
 /data/csi/
-  dataset/        원시 캡처: <yyyymmdd>/<stem>.bin, 같은 이름의 _meta.json(조건), 있으면 _frames.tar, _cv.json
+  dataset/        원시 캡처 1,917개(26 GB): <yyyymmdd>/<stem>.bin, 같은 이름의 _meta.json(조건, 메모), 있으면 _cv.json(웹캠 사람 검출 결과)
   feat/           특징 캐시 7개(129 MB): caps.npz scnA.npz scnB.npz scnC.npz scnD.npz refB.npz refD.npz
   labdata/        30초 모델 입력 6개(1.1 GB):
                     cy_short_phys_std_30.pkl
@@ -182,4 +187,5 @@ bash $R/run.sh ~/csi-work ~/csi-train/bin/python
                     scnD1123/cat_scn_stream_1795411939929.bin  scnD1123/cat_scn_stream_1795413023149.bin
 ```
 
-라벨(정답 표)은 git의 `data/`에 있습니다([`data/README.md`](data/README.md)).
+라벨(정답 표)은 git의 `data/`에 있습니다([`data/README.md`](data/README.md)). 웹캠 프레임(사람이 찍힌 사진, 10 GB)은
+패키지에 넣지 않았습니다. 패키지 안의 `README.md`에 뺀 것과 그 이유가 있습니다.
