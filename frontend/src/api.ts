@@ -18,6 +18,8 @@ export interface Meta {
 export interface Filters {
   mimo_modes: string[];
   source_macs: string[];
+  /** The MAC that sent most of the capture (the AP the board measures); null for an empty capture. */
+  dominant_mac: string | null;
 }
 
 export interface CaptureFile {
@@ -172,13 +174,6 @@ export interface Tile {
   framesDecoded: number;
   totalInRange: number;
   exact: boolean;
-  /** True when the receiver's per-gain-state amplitude distortion was removed
-   *  from this tile. False means the values are exactly as decoded: the
-   *  toggle is off, the metric is one the correction does not touch, or the
-   *  capture's gain never stepped. */
-  agcCorrected: boolean;
-  /** How many gain states carried a correction. 0 when agcCorrected is false. */
-  agcStates: number;
   vmin: number;
   vmax: number;
   pLow: number; // 1st percentile of finite values — robust scale for amplitude
@@ -252,8 +247,6 @@ export async function fetchTile(
     exact: h.get("X-Tile-Exact") === "1",
     // Absent header means a backend older than the correction, which never
     // applied one -- so "not corrected" is the honest reading, not "unknown".
-    agcCorrected: h.get("X-Tile-Agc") === "1",
-    agcStates: parseInt(h.get("X-Tile-AgcStates") ?? "0", 10),
     vmin: parseFloat(h.get("X-Tile-VMin") ?? "0"),
     vmax: parseFloat(h.get("X-Tile-VMax") ?? "0"),
     pLow: parseFloat(h.get("X-Tile-PLow") ?? "0"),
@@ -343,9 +336,6 @@ export async function fetchDoppler(
     exact: true,
     scaleMin: parseFloat(h.get("X-Doppler-ScaleMin") ?? "-55"),
     scaleMax: parseFloat(h.get("X-Doppler-ScaleMax") ?? "-15"),
-    // The Doppler path runs on the CSI ratio, which divides the gain out.
-    agcCorrected: false,
-    agcStates: 0,
     vmin: parseFloat(h.get("X-Tile-VMin") ?? "0"),
     vmax: parseFloat(h.get("X-Tile-VMax") ?? "0"),
     pLow: parseFloat(h.get("X-Tile-PLow") ?? "0"),
@@ -359,7 +349,7 @@ export async function fetchDoppler(
   };
 }
 
-/** Ground truth recorded beside a capture by the labelled-run wrapper. */
+/** The webcam's person detections beside a capture (`<stamp>_cv.json`, scripts/label_frames.sh). */
 export interface LabelPresence {
   timeS: number[];
   present: boolean[];

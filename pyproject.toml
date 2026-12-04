@@ -1,5 +1,5 @@
 [project]
-name = "feitcsi-parser"
+name = "csi-presence"
 version = "0.1.0"
 description = "Wi-Fi CSI presence detection on an LG TV board (MediaTek MT7921): the final model, its streaming runtime, the capture pipeline, and a FastAPI + React web app"
 readme = "README.md"

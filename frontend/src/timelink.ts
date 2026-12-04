@@ -1,8 +1,8 @@
 // Pure module for linking the time axes of stacked heatmaps. Kept out of the
 // component so it is unit-testable without a DOM.
 //
-// The two heatmaps (amplitude + phase) are stacked to be read against each
-// other at the same instant. Without linking, zooming one leaves the other at
+// The Channel tab's heatmaps are stacked to be read against each other at the
+// same instant. Without linking, zooming one leaves the other at
 // full extent and the two can no longer be compared. This module broadcasts
 // time-window changes from one plot to all the others, while keeping
 // subcarrier zoom per-plot (genuinely independent).

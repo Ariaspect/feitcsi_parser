@@ -73,7 +73,7 @@ shows is what the board decides.
 
 ## Brand Commitments
 
-- Product name: none beyond the repository's (`feitcsi-parser`, historical).
+- Product name: none beyond the package's (`csi-presence`; the repository's `feitcsi_parser` is historical).
 - Hardware: LG TV board O26 with MediaTek MT7921.
 - No logo, no color palette, no voice constraints.
 

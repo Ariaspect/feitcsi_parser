@@ -112,6 +112,7 @@ def test_filters_endpoint(mixed_file: Path) -> None:
     body = r.json()
     assert body["mimo_modes"] == ["1x1", "2x1"]
     assert len(body["source_macs"]) >= 2
+    assert body["dominant_mac"] == MAC          # 4 of the 6 frames
     # MACs look like MACs
     for mac in body["source_macs"]:
         assert len(mac.split(":")) == 6

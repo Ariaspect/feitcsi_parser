@@ -186,7 +186,7 @@ def resolve_capture_path(path: str) -> Path:
 def meta(
     path: str = Query(..., description="Path to the capture file"),
     mimo: str | None = Query(None, description="MIMO filter: 'all' or 'NxM' (e.g. '2x1', '2x2')"),
-    source_mac: str | None = Query(None, description="Source MAC filter, e.g. 'd8:3a:dd:29:22:f5'"),
+    source_mac: str | None = Query(None, description="Source MAC filter, e.g. 'aa:bb:cc:dd:ee:ff'"),
 ) -> dict:
     """Cheap metadata endpoint — index only, never decodes payloads.
 
@@ -233,15 +233,16 @@ def meta(
 
 @app.get("/api/filters")
 def filters(path: str = Query(..., description="Path to the capture file")) -> dict:
-    """Distinct MIMO modes and source MACs present in a capture.
+    """Distinct MIMO modes and source MACs present in a capture, and the MAC that sent most of it.
 
-    Used to populate the frontend dropdowns. Cheap (header scan only).
+    Used to populate the frontend dropdowns; ``dominant_mac`` is the MAC shown first (the AP the board measures, see
+    README "Source MAC"). Cheap (header scan only).
     """
     p = resolve_capture_path(path)
     idx = _index_or_400(p)
 
     if idx.count == 0:
-        return {"mimo_modes": [], "source_macs": []}
+        return {"mimo_modes": [], "source_macs": [], "dominant_mac": None}
 
     mimo_modes = sorted({
         f"{int(rx)}x{int(tx)}"
@@ -251,7 +252,7 @@ def filters(path: str = Query(..., description="Path to the capture file")) -> d
     seen: dict[str, None] = {}
     for m in idx.source_macs:
         seen.setdefault(m, None)
-    return {"mimo_modes": mimo_modes, "source_macs": list(seen)}
+    return {"mimo_modes": mimo_modes, "source_macs": list(seen), "dominant_mac": idx.dominant_peer()}
 
 
 @app.get("/api/tile")
@@ -262,7 +263,7 @@ def tile(
     width: int = Query(1600, ge=1, description="Output columns (client plot width in pixels; capped at 4096)"),
     metric: str = Query("amplitude", description=f"One of: {', '.join(TILE_METRICS)}"),
     mimo: str | None = Query(None, description="MIMO filter: 'all' or 'NxM' (e.g. '2x1', '2x2')"),
-    source_mac: str | None = Query(None, description="Source MAC filter, e.g. 'd8:3a:dd:29:22:f5'"),
+    source_mac: str | None = Query(None, description="Source MAC filter, e.g. 'aa:bb:cc:dd:ee:ff'"),
     interpolate: bool = Query(
         True,
         description="Linearly interpolate gaps in both axes: structural "
@@ -910,8 +911,8 @@ def list_captures() -> list[dict]:
             "path": str(found.path),
             "size_bytes": found.stat.st_size,
             "mtime": found.stat.st_mtime,
-            # The conditions a capture was recorded under, for grouping the
-            # picker. Read from the sidecar rather than from a directory
+            # The conditions a capture was recorded under (API only; the
+            # picker groups by date). Read from the sidecar rather than from a directory
             # layout: scripts/build_dataset_tree.py can arrange the same
             # captures by any axes, and a capture belongs to several groupings
             # at once. Filing them on disk instead would also put a second copy
@@ -932,7 +933,7 @@ def _warm_capture_listing() -> None:
 
 
 class CaptureStart(BaseModel):
-    """What the Capture tab sends: how long, how many, how long to wait first."""
+    """What the capture controls send: how long, how many, how long to wait first."""
 
     duration_s: int = 60
     delay_s: int = 10

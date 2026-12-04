@@ -1,8 +1,7 @@
 # experiments/final_window_swa_20261130
 
 The final model and the code, outputs and checks behind every number of the final presentation deck
-(Wi-Fi CSI 기반 사람 재실·부재 감지, 보정수정후 version:
-https://docs.google.com/presentation/d/1RRFsmpjQCIEv6jbgyR-VsuI7N3mHECJTqaYpzPE6-Cw/edit, text of 2026-11-30 "수정 3"),
+(Wi-Fi CSI 기반 사람 재실·부재 감지, 보정수정후 version, text of 2026-11-30 "수정 3"),
 plus the final report (`report/final_report.md`). It supersedes `experiments/final_deck_20261130/` (the crop-min
 version: nets trained on 40-s crops, P = the smallest of four 40-s crops); the board load tests stay there.
 

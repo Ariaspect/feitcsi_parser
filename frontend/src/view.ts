@@ -1,11 +1,11 @@
 // Pure view-state logic for the heatmap, kept out of the component so it can be
 // unit-tested without a DOM.
 //
-// The heatmap is a live-polling UI: App.tsx refetches every `refresh_ms` and
-// passes a brand-new `timeSeconds` array on every poll. The view (the visible
-// time/subcarrier window) must therefore live in a ref and survive across
-// renders — it is never rebuilt from array identity. These functions decide
-// how the view moves in response to new data and when it must be reset.
+// The heatmap is a live-polling UI: with Live on, App.tsx re-reads the
+// capture's meta every `refreshMs` and the time range grows as the capture
+// records. The view (the visible time/subcarrier window) must therefore live in
+// a ref and survive across renders. These functions decide how the view moves
+// in response to new data and when it must be reset.
 
 /** The current visible window. Persisted in a ref across renders. */
 export interface View {
@@ -79,11 +79,10 @@ export function followLiveView(
  * Decide whether the view should be reset to full extent because the capture
  * identity changed. Returns true for a subcarrier-count change or a time axis
  * that went backwards (truncation or a different file). Returns false for a
- * normal append or a sliding window where tMin/tMax only grow.
+ * normal append, where tMax only grows.
  *
- * The live poll is a sliding window of the last `maxPackets` packets, so tMin
- * normally only increases as old frames age out. tMin or tMax decreasing is
- * the signal that the file was truncated or swapped.
+ * While a capture records, tMin stays put and tMax grows. tMin or tMax
+ * decreasing is the signal that the file was truncated or swapped.
  */
 export function shouldResetView(prev: CaptureId, next: CaptureId): boolean {
   // A different file is a different capture even when its time range happens to

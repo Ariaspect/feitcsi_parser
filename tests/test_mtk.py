@@ -515,6 +515,7 @@ def test_the_api_serves_an_mtk_capture() -> None:
     assert client.get("/api/filters", params={"path": str(PING)}).json() == {
         "mimo_modes": ["1x1", "2x1"],
         "source_macs": [MAC],
+        "dominant_mac": MAC,
     }
 
     body = client.get("/api/tile", params={

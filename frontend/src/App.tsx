@@ -11,7 +11,7 @@ import { Physics } from "./Physics";
 import { Realtime } from "./Realtime";
 import { CaptureBar, CaptureDetails, CaptureFollow, CaptureProvider } from "./Capture";
 import { PresenceBar } from "./PresenceBar";
-import { pickMimo } from "./filters";
+import { pickMimo, pickSourceMac } from "./filters";
 import { createTimeLink } from "./timelink";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -48,16 +48,6 @@ const CAPTURE_NAME_CHARS = 30;
 const CAPTURE_LIST_CHARS = 44;
 const DARK_KEY = "csi-dark";
 
-// Preferred transmitter to show on load. 'all' interleaves every sender in
-// the capture, and since two devices here transmit at roughly equal rates,
-// consecutive frames come from the same one only ~18% of the time. That is
-// harmless for the per-frame panels but makes anything read along the time
-// axis meaningless, so a single transmitter is the safer default.
-//
-// Falls back to 'all' when this address is absent from the loaded capture —
-// see the filters effect. A capture from a different rig has different MACs,
-// and defaulting to one that is not there would show an empty plot.
-const DEFAULT_SOURCE_MAC = "08:bf:b8:95:80:04";
 
 /** A panel that starts folded away.
  *
@@ -76,15 +66,13 @@ function FoldedPanel({
   title,
   hint,
   children,
-  defaultOpen = false,
 }: {
   title: string;
   hint: string;
   children: React.ReactNode;
-  defaultOpen?: boolean;
 }) {
   return (
-    <Collapsible defaultOpen={defaultOpen}>
+    <Collapsible>
       <CollapsibleTrigger className="group flex w-full items-center gap-2 rounded-md border px-3 py-2 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[panel-open]:rotate-90" />
         <span className="text-sm font-medium">{title}</span>
@@ -163,7 +151,10 @@ export function App() {
   // deliberately and then loading another capture would snap the selection
   // back to 2x1 and quietly fight the user.
   const mimoTouched = useRef(false);
-  const [sourceMac, setSourceMac] = useState<string>(DEFAULT_SOURCE_MAC);
+  // 'all' until the capture's filters load; then its dominant sender, see
+  // pickSourceMac.
+  const [sourceMac, setSourceMac] = useState<string>("all");
+  const macTouched = useRef(false);
   // Linear interpolation of gaps in both axes: structural nulls (pilots,
   // DC/guard band) along subcarrier, and sampling gaps along time. On by
   // default to match the backend. Off shows the data exactly as decoded off
@@ -180,8 +171,8 @@ export function App() {
   // when judging the correction itself.
   const [agc, setAgc] = useState<boolean>(true);
   // STFT window, in seconds rather than frames: frame rate differs across
-  // captures (about 19 Hz at the capture script's default 0.05 s stimulus,
-  // about 42 Hz at the 0.02 s the dataset was taken at), so a fixed frame count
+  // captures (about 19 Hz at a 0.05 s stimulus, about 42 Hz at the 0.02 s the
+  // capture script and the dataset use), so a fixed frame count
   // would mean a different physical window on every file. Longer window =
   // finer frequency resolution, fewer columns.
   const [winSeconds, setWinSeconds] = useState<number>(10);
@@ -312,15 +303,10 @@ export function App() {
       .then((f) => {
         if (cancelled) return;
         setFilters(f);
-        // Keep the selection honest for whatever capture just loaded: a MAC
-        // that is not in this file would filter every frame away and draw an
-        // empty plot with nothing to explain it. Applies to the default on
-        // first load and to a user's pick surviving a path change alike.
-        setSourceMac((prev) =>
-          prev === "all" || f.source_macs.includes(prev) ? prev : "all",
-        );
-        // Same honesty check for MIMO, plus a convenience default. See
-        // filters.ts for why a default stops applying once the user chooses.
+        // Keep the selections honest for whatever capture just loaded, with a
+        // default (the capture's own dominant sender, 2x1) until the user
+        // chooses. See filters.ts.
+        setSourceMac((prev) => pickSourceMac(prev, f.source_macs, f.dominant_mac, macTouched.current));
         setMimo((prev) => pickMimo(prev, f.mimo_modes, mimoTouched.current));
       })
       .catch(() => {});
@@ -407,6 +393,15 @@ export function App() {
     { label: "all", value: "all" },
     ...(filters?.mimo_modes.map((m) => ({ label: m, value: m })) ?? []),
   ];
+  // The capture tabs before a capture with frames is open; the Realtime tab
+  // needs none.
+  const noCapture = !error && (
+    <div className="text-muted-foreground p-8">
+      Pick a capture above; the newest one opens by itself once the list has loaded. With no captures yet, start one
+      with the capture controls, or follow the board&apos;s live judgments on the <b>Realtime</b> tab.
+    </div>
+  );
+
   const macItems = [
     { label: "all", value: "all" },
     ...(filters?.source_macs.map((mac) => ({ label: mac, value: mac })) ?? []),
@@ -562,7 +557,10 @@ export function App() {
             <Label htmlFor="source-mac" className="text-[10px] text-muted-foreground uppercase tracking-wide">MAC</Label>
             <Select
               value={sourceMac}
-              onValueChange={(v) => setSourceMac(v ?? "all")}
+              onValueChange={(v) => {
+                macTouched.current = true;
+                setSourceMac(v ?? "all");
+              }}
               items={macItems}
               disabled={!filters || filters.source_macs.length <= 1}
             >
@@ -676,8 +674,7 @@ export function App() {
           </div>
         )}
 
-        {meta && meta.total_frames > 0 ? (
-          <Tabs defaultValue="channel">
+        <Tabs defaultValue="channel">
             <TabsList>
               <TabsTrigger value="channel">Channel</TabsTrigger>
               <TabsTrigger value="doppler">Doppler</TabsTrigger>
@@ -686,6 +683,7 @@ export function App() {
             </TabsList>
 
             <TabsContent value="channel">
+              {meta && meta.total_frames > 0 ? (
               <div className="space-y-4">
             <Heatmap
               path={path}
@@ -848,9 +846,11 @@ export function App() {
               dark={dark}
             />
               </div>
+              ) : noCapture}
             </TabsContent>
 
             <TabsContent value="doppler">
+              {meta && meta.total_frames > 0 ? (
               <div className="space-y-4">
                 <div className="flex items-center gap-2">
                   <Label htmlFor="win" className="text-[10px] text-muted-foreground uppercase tracking-wide">
@@ -954,24 +954,17 @@ export function App() {
                   </div>
                 )}
               </div>
+              ) : noCapture}
             </TabsContent>
 
             <TabsContent value="physics">
-              <Physics path={path} dark={dark} />
+              {meta && meta.total_frames > 0 ? <Physics path={path} dark={dark} /> : noCapture}
             </TabsContent>
 
             <TabsContent value="realtime">
               <Realtime dark={dark} />
             </TabsContent>
-          </Tabs>
-        ) : (
-          !error && (
-            <div className="text-muted-foreground p-8">
-              Pick a capture above, or toggle <b>Live</b> for realtime capture. The newest capture opens by
-              itself once the list has loaded.
-            </div>
-          )
-        )}
+        </Tabs>
       </div>
     </div>
     </CaptureProvider>

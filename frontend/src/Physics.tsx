@@ -99,7 +99,7 @@ export function Physics({ path, dark }: { path: string; dark: boolean }) {
         {error ? (
           <div className="text-muted-foreground text-sm">No verdict for this window — {error}</div>
         ) : !data ? (
-          <ChartBusy busy empty height={90} label="computing the physics channels" />
+          <ChartBusy height={90} label="computing the physics channels" />
         ) : (
           <>
             <div className="flex flex-wrap items-center gap-3">

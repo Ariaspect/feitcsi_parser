@@ -681,7 +681,7 @@ export function Heatmap({
       .scaleExtent([1, 10000])
       // Exclude shift so shift+wheel / shift+drag fall through to the hand-rolled
       // subcarrier handlers. A plain wheel is excluded too and left to the
-      // page's own scroll: eight stacked 400px panels leave almost no space
+      // page's own scroll: stacked 320px panels leave almost no space
       // between them for the cursor to land on to scroll past them, so a
       // heatmap capturing every wheel tick under it made the page nearly
       // unscrollable. Only ctrl+wheel -- a trackpad pinch gesture, or an

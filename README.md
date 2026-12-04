@@ -22,9 +22,13 @@ deliverable and per model: [`DELIVERABLES.md`](DELIVERABLES.md). Results,
 the scripts behind every number of the final deck, and the final report:
 [`experiments/final_window_swa_20261130/README.md`](experiments/final_window_swa_20261130/README.md).
 
-The name `feitcsi-parser` is historical: the project began in August 2026 as
-a heatmap viewer for FeitCSI captures (Intel AX200/AX210). Everything here
-reads the board's MediaTek `.bin` captures only.
+The repository name `feitcsi_parser` is historical: the project began in
+August 2026 as a heatmap viewer for FeitCSI captures (Intel AX200/AX210). The
+package is `csi-presence`, and everything here reads the board's MediaTek
+`.bin` captures only.
+
+**On a new machine**, step by step from a clean install to the deck's numbers,
+the model outputs, retraining and the board: [`REPRODUCE.md`](REPRODUCE.md).
 
 ## The final model
 
@@ -302,13 +306,13 @@ resume following.
 | `GET /api/captures` | Capture files under `captures/`, newest first, with the conditions they were recorded under |
 | `GET /api/capture_conditions?path=` | One capture's conditions, read fresh from its sidecars |
 | `GET /api/meta?path=` | Frame index only: geometry, frame count, time range |
-| `GET /api/filters?path=` | The MIMO modes and source MACs present |
+| `GET /api/filters?path=` | The MIMO modes and source MACs present, and the MAC that sent most of the capture (`dominant_mac`, see [Source MAC](#source-mac)) |
 | `GET /api/tile` | A heatmap tile, bare float32 |
 | `GET /api/doppler` | A Doppler spectrogram, bare float32 |
 | `GET /api/labels?path=` | The webcam's person detections (`<stamp>_cv.json`) and the protocol phases (`<stamp>_meta.json`) |
 | `GET /api/tfm-phys?path=&window=` | The Physics tab: the final model on one window |
 | `GET /api/realtime/status`; `POST /api/realtime/install`, `install/cancel`, `start`, `stop` | The Realtime tab |
-| `GET /api/capture/status`; `POST /api/capture/start`, `stop`, `sync` | The capture controls ([`docs/capture_tab.md`](docs/capture_tab.md)) |
+| `GET /api/capture/status`; `POST /api/capture/start`, `stop` | The capture controls ([`docs/capture_tab.md`](docs/capture_tab.md)) |
 | `GET /api/health` | `{"status": "ok"}` |
 
 Every `path` goes through [one chokepoint](#capture-paths) that confines reads
@@ -599,8 +603,7 @@ is no live view and no Realtime stream.
    sudo ip addr add <LAPTOP_IP>/24 dev <WIRED_IFACE>
    ```
    On the board, from the serial console, through connman so that it survives a
-   reboot (ours was set to 192.168.50.80/24 this way; `ip -4 addr show eth0`
-   shows what it has):
+   reboot (`ip -4 addr show eth0` shows what it has):
    ```sh
    connmanctl services | grep -i ethernet          # ethernet_<mac>_cable
    connmanctl config ethernet_<mac>_cable --ipv4 manual <BOARD_IP> 255.255.255.0
@@ -644,6 +647,36 @@ the only copy: nothing is uploaded, and nothing is pruned unless `RETAIN_DAYS`
 is set. The web lists them as they appear. Its capture controls run the same
 script ([`docs/capture_tab.md`](docs/capture_tab.md)), and so does cron
 (`scripts/capture_mtk_hourly.sh --mode 10min --show-cron | crontab -`).
+
+### Source MAC
+
+Every CSI record carries the MAC of the transmitter it was measured on. The
+board's driver records frames from every transmitter it hears, not only the AP
+it pings, so a capture can hold several MACs. The link under test is the AP's:
+its replies to the board's 0.02 s pings, nearly always the MAC with the most
+frames.
+
+No MAC is configured anywhere, in `rig.env` or in the code. Each part takes the
+dominant sender of the data in front of it, so a new rig with another AP needs
+no change:
+
+| Where | Which MAC |
+|---|---|
+| The final model: Physics tab, `scripts/verify_deck_model.py`, the board runner | the dominant sender of each window, 2x1, full width (`backend/framediff.py` `_uniform_selection`, `MTKIndex.dominant_peer`) |
+| Realtime tab | the stream's dominant sender, fixed after its first 200 frames (`backend/realtime.py` `MAC_FIX_FRAMES`) and kept across the stream's segments |
+| Channel and Doppler tabs | the MAC dropdown starts on the capture's dominant sender (`/api/filters` `dominant_mac`) until you pick another. `all` interleaves every sender: fine per frame, meaningless along time when two transmit at similar rates |
+
+To see which AP the board measures: the capture log records it at the start of
+each capture (`AP <SSID> <freq> MHz <signal> dBm` in `captures/mtk_capture.log`),
+and on the board `iw dev wlan0 link` prints its MAC (`Connected to …`); in the
+web, the MAC dropdown lists every sender in the open capture. If the dominant
+sender is not your AP (another device transmitting more than the AP replies),
+pick the AP in the dropdown and check the board's stimulus and WiFi link.
+
+The board's own wlan0 MAC is a different one: every wired capture records the
+board's wlan0 address and MAC in `captures/.board_wlan0`, so that the WiFi path
+can find the board again by its MAC if its address changes. It is not
+configured by hand either.
 
 ### The always-on run on the board
 

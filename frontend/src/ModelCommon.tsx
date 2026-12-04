@@ -6,7 +6,7 @@ import type { ModelTruth } from "./api";
 export const PERSON = "#2f6fed";
 const NO_PERSON = "#6b7280";
 
-/** ‹ window k of n › for captures cut into several 60 s windows. */
+/** ‹ window k of n › for captures judged in several 61 s windows, one a minute. */
 export function WindowNav({ windows, win, setWin }: { windows: [number, number][]; win: number; setWin: (w: number) => void }) {
   if (windows.length <= 1) return null;
   return (

@@ -6,18 +6,17 @@
  * stamp changes rather than whenever the view differs from it, so a capture
  * picked by hand stays on screen until the next one starts.
  *
- * It also finds a capture again when its file moves or turns up late: a
- * capture copied into <day>/ after it ends, or one recorded over WiFi, which
- * exists only once it is fetched from the board -- the path being polled turns
- * into a 404 until the listing shows it.
+ * It also finds a capture again when its file turns up late: one recorded over
+ * WiFi exists only once it is fetched from the board -- the path being polled
+ * turns into a 404 until the listing shows it.
  */
 
 import type { CaptureFile } from "./api";
 
 /** Shorter than this, a capture is not opened yet: about 1.5 s of frames. The
- *  backend picks a file's parser from its first bytes and keeps that choice,
- *  and the MIMO and MAC selections are reconciled once against the frames seen
- *  on opening, so a file that has barely begun would set both wrongly. */
+ *  backend checks a file's first bytes before reading it, and the MIMO and MAC
+ *  selections are reconciled once against the frames seen on opening, so a
+ *  file that has barely begun would set them wrongly. */
 export const MIN_OPEN_BYTES = 256 * 1024;
 export const RETRY_MS = 2000;
 /** A file that never turns up (a capture that was cancelled and removed)
