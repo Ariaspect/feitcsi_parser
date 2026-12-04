@@ -232,6 +232,29 @@ def test_fast_pieces_equal_the_originals() -> None:
     assert np.array_equal(s0, s1) and np.allclose(r0, r1, rtol=0, atol=1e-12 * np.abs(r0).max())
 
 
+def test_farsense_holds_each_window_fs_hop_seconds(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each FarSense window's value sits at the window's centre and is held FS_HOP one-second columns, in both
+    implementations, whatever FS_HOP is (the 30-s training scripts' own copy holds it so)."""
+    rng = np.random.default_rng(5)
+    fs, n = 41.6667, 2500
+    t = np.arange(n) / fs
+    g = (1.0 + 0.02 * rng.normal(size=(n, 31)) + 0.02j * rng.normal(size=(n, 31))
+         + 0.05 * np.exp(2j * np.pi * 0.25 * t)[:, None] * rng.normal(size=31))
+    fab = np.zeros(n, bool)
+    c0 = int(TS.FS_WINDOW / 2)
+    for hop in (1.0, 2.0, 3.0):
+        monkeypatch.setattr(TS, "FS_HOP", hop)
+        a, b = TF.farsense_pk(g, fab, fs)
+        ra, rb = TS._fs_windows(g, fab, fs, 0)
+        assert np.allclose(a, ra, rtol=1e-9, equal_nan=True) and np.allclose(b, rb, rtol=1e-9, equal_nan=True)
+        nw = len(range(0, n - round(TS.FS_WINDOW * fs) + 1, round(hop * fs)))
+        h, m = TS.fs_hold(nw)
+        assert h == int(hop) and np.isnan(a[:c0]).all() and np.isnan(a[c0 + m:]).all()
+        for i in range(nw):
+            block = a[c0 + i * h: min(c0 + (i + 1) * h, c0 + m, TS.N)]
+            assert np.allclose(block, block[0], equal_nan=True)
+
+
 def test_fast_decode_and_gating_equal_the_originals() -> None:
     p = _cap()
     idx = mtk.MTKIndex(p)

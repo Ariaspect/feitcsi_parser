@@ -63,6 +63,6 @@ pd.set_option("display.width", 250); pd.set_option("display.max_columns", 40)
 with open(OUTD / "summary.txt", "w") as fh:
     for col in ("p_cmin", "p_base"):
         g = S[S.verdict == col].groupby("variant")[KEYS]
-        txt = f"===== {col}: mean over seeds 0-4\n{g.mean().round(1).to_string()}\n----- sd over seeds\n{g.std().round(1).to_string()}\n" \
+        txt = f"===== {col}: mean over each variant's seeds (0-4, or 0-19 where 20 were run)\n{g.mean().round(1).to_string()}\n----- sd over seeds\n{g.std().round(1).to_string()}\n" \
               f"----- seed 3\n{S[(S.verdict == col) & (S.seed == 3)].set_index('variant')[KEYS].round(1).to_string()}\n"
         print(txt); fh.write(txt)

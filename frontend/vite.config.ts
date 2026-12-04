@@ -5,17 +5,17 @@ import tailwindcss from "@tailwindcss/vite";
 import path from "path";
 
 // Where /api is forwarded. The dev server normally runs on the same machine as
-// uvicorn (the collection host the captures are shipped to), so localhost is
-// the default; point API_TARGET elsewhere to drive a backend on another box.
+// uvicorn, so localhost is the default; point API_TARGET elsewhere to drive a
+// backend on another box.
 const API_TARGET = process.env.API_TARGET ?? "http://localhost:8000";
 
 // Vite refuses requests whose Host header it does not recognise (DNS-rebinding
-// protection, on since 5.4.12), which rejects every LAN name the collection
-// host is reached by -- http://lg:5173 included. `true` accepts any host, which
+// protection, on since 5.4.12), which rejects every LAN name the machine is
+// reached by -- http://labserver:5173, say. `true` accepts any host, which
 // is what a lab network wants; VITE_ALLOWED_HOSTS narrows it to a list when the
 // server sits somewhere less trusted. A leading dot matches subdomains.
 //
-//   VITE_ALLOWED_HOSTS=lg,lg.local,.example.com
+//   VITE_ALLOWED_HOSTS=labserver,labserver.local,.example.com
 const ALLOWED_HOSTS = process.env.VITE_ALLOWED_HOSTS
   ? process.env.VITE_ALLOWED_HOSTS.split(",").map((h) => h.trim()).filter(Boolean)
   : true;

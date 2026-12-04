@@ -2,7 +2,7 @@
 #
 # Grab one JPEG per second from the webcam for $1 seconds into $2.
 #
-#   scripts/webcam_capture.sh 60 /tmp/frames
+#   WEBCAM_DEV=/dev/video0 scripts/webcam_capture.sh 60 /tmp/frames
 #
 # Runs alongside a CSI capture so the frames can label it. MJPG is the
 # camera's native format, so a grab is a straight copy out of the device with
@@ -13,7 +13,7 @@ set -uo pipefail
 SECS=${1:?usage: webcam_capture.sh SECONDS OUTDIR}
 OUTDIR=${2:?usage: webcam_capture.sh SECONDS OUTDIR}
 
-DEV=${WEBCAM_DEV:-/dev/video2}
+DEV=${WEBCAM_DEV:?usage: WEBCAM_DEV=/dev/videoN webcam_capture.sh SECONDS OUTDIR}
 W=${WEBCAM_W:-640}
 H=${WEBCAM_H:-480}
 

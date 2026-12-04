@@ -3,7 +3,9 @@
 
 Where the CSI comes from:
 
-* **its own stream** -- ``ssh root@<board> /var/csi/csi_stream.sh`` (the script ``capture_mtk_hourly.sh`` deploys),
+* **its own stream** -- ``ssh root@<BOARD> /var/csi/csi_stream.sh`` (the script ``capture_mtk_hourly.sh`` deploys),
+  over the LAN cable only (``BOARD`` and ``WIRED_IFACE`` in rig.env; streaming over the measured WiFi would feed the
+  transfer back into the CSI),
   the stimulus of a capture (``capture_control.PING_INTERVAL``), written to rotating segment files under ``RT_DIR``
   and read back incrementally with ``MTKIndex.extend``. Segments are deleted once read: nothing is kept.
 * **a capture's file** -- the board's stream takes one reader (``/var/csi/capture.lock``). When a capture starts on
@@ -30,7 +32,7 @@ from typing import Any
 
 import numpy as np
 
-from . import capture_control, mtk, realtime_presence
+from . import capture_control, mtk, realtime_presence, rig
 
 RATE_KEEP_S = 60.0                  # per-second frame counts kept for the sampling rate
 POLL_S = 0.2
@@ -42,6 +44,8 @@ STREAM_SECONDS = int(os.environ.get("REALTIME_STREAM_SECONDS", "3601"))
 BOARD_SCRIPT = "/var/csi/csi_stream.sh"
 RT_DIR = Path(os.environ.get("REALTIME_DIR", "/tmp/csi-realtime"))
 RESTART_BACKOFF_S = 10.0
+UNCONFIGURED_RETRY_S = 60.0         # with no wired path in rig.env, look again this often
+MAC_FIX_FRAMES = 200                # the dominant AP is fixed once this many frames have been seen
 CAPTURE_FRESH_S = 10.0              # a capture file modified this recently is the one being written
 # The own stream resumes only once no capture has held the lock for this long: a batch launches its next capture
 # within a fraction of a second of the last (gap 0), and grabbing the board in between would only be undone at once.
@@ -54,7 +58,7 @@ class FrameReader:
     """Frames appended to one growing MTK file since the last call.
 
     ``read`` counts the frames of the set the model reads (``framediff._uniform_selection``): the dominant AP, 2x1
-    (both of its transmit chains), full width; the AP is fixed once 200 frames have been seen and can be handed on
+    (both of its transmit chains), full width; the AP is fixed after ``MAC_FIX_FRAMES`` frames and can be handed on
     from the previous segment of the same stream. ``last_ids`` is every frame the last ``read`` took, for the
     presence ring, which picks its own uniform set per window.
     """
@@ -106,7 +110,7 @@ class FrameReader:
         if not self._mac_fixed:
             counts = collections.Counter(idx.source_macs)
             self.mac = counts.most_common(1)[0][0] if counts else None
-            self._mac_fixed = n >= 200
+            self._mac_fixed = n >= MAC_FIX_FRAMES
         macs = np.asarray(idx.source_macs, dtype=object)[ids]
         keep = ((idx.num_rx_arr[ids] == 2) & (idx.num_tx_arr[ids] == 1) & (macs == self.mac)
                 & (idx._bins[ids] == idx.num_subcarriers))
@@ -136,16 +140,12 @@ def flock_held(path: str | Path) -> bool:
     return False
 
 
-def wired(board: str) -> tuple[bool, str]:
-    """Whether the board is reached over the cable now -- the own stream runs only then (as captures do)."""
-    try:
-        route = subprocess.run(["ip", "route", "get", board], capture_output=True, text=True, timeout=5).stdout.split()
-    except (subprocess.TimeoutExpired, OSError) as exc:
-        return False, f"no route to the board ({exc})"
-    dev = route[route.index("dev") + 1] if "dev" in route[:-1] else None
-    if dev == capture_control.WIRED_IFACE:
+def wired(board: str, iface: str) -> tuple[bool, str]:
+    """Whether the board is reached over the cable (``iface``) now -- the own stream runs only then (as captures do)."""
+    dev = capture_control.route_dev(board)
+    if dev == iface:
         return True, f"cable ({dev})"
-    return False, f"no cable: the board is routed via {dev or 'nothing'}, not {capture_control.WIRED_IFACE}"
+    return False, f"no cable: the board is routed via {dev or 'nothing'}, not {iface}"
 
 
 class SegmentWriter:
@@ -159,6 +159,7 @@ class SegmentWriter:
         self.closed: set[Path] = set()
         self.bytes = 0
         self.desynced = False
+        self.error: str | None = None   # why the copy stopped before the stream ended (a full disk); None otherwise
         self._lock = threading.Lock()
         self._fh = None
         self._remain = 0          # body bytes left in the current record
@@ -236,8 +237,8 @@ class SegmentWriter:
                 self._fh.write(chunk)
                 self._written += len(chunk)
                 self.bytes += len(chunk)
-        except (OSError, ValueError):
-            pass
+        except (OSError, ValueError) as exc:
+            self.error = f"{type(exc).__name__}: {exc}"
         finally:
             with self._lock:
                 if self._fh is not None:
@@ -251,14 +252,12 @@ class SegmentWriter:
 class RealtimeMonitor:
     """Keeps the stream running and feeds its frames to the presence judgments (``presence``)."""
 
-    def __init__(self, board: str | None = capture_control.DEFAULT_BOARD, capture_dir: str | Path | None = None,
+    def __init__(self, board: str | None = None, wired_iface: str | None = None, capture_dir: str | Path | None = None,
                  local_lock: str = capture_control.LOCAL_LOCK, rt_dir: str | Path = RT_DIR,
                  ping_interval: float = capture_control.PING_INTERVAL) -> None:
-        if capture_dir is None:
-            shared = capture_control.SHARED_CAPTURE_DIR
-            capture_dir = shared if shared.is_dir() else capture_control.REPO / "captures"
-        self.board = board or None
-        self.capture_dir = Path(capture_dir)
+        self.board = board or None              # the board's eth0 address on the cable
+        self.wired_iface = wired_iface or None  # this laptop's interface on that cable
+        self.capture_dir = Path(capture_dir or capture_control.DEFAULT_CAPTURE_DIR)
         self.local_lock = local_lock
         self.rt_dir = Path(rt_dir)
         self.ping_interval = float(ping_interval)
@@ -382,12 +381,13 @@ class RealtimeMonitor:
         if self._proc is None:
             if time.time() < self._next_try:
                 return
-            if not self.board:
+            if not self.board or not self.wired_iface:
                 with self._lock:
-                    self.state, self.detail = "waiting", "no board configured (CAPTURE_BOARD is empty)"
-                self._next_try = time.time() + 60
+                    self.state, self.detail = "waiting", ("no wired path configured (BOARD and WIRED_IFACE in rig.env): "
+                                                          "the stream runs over the LAN cable only")
+                self._next_try = time.time() + UNCONFIGURED_RETRY_S
                 return
-            ok, why = wired(self.board)
+            ok, why = wired(self.board, self.wired_iface)
             if not ok:
                 with self._lock:
                     self.state, self.detail = "waiting", why
@@ -442,6 +442,14 @@ class RealtimeMonitor:
             # never seen: the driver hands out whole records. Without the framing no segment can be cut, so start over.
             self._stop_stream("the stream lost its record framing; restarting it")
             self._next_try = time.time() + 1.0
+            return
+        if w.error is not None:
+            # the copy stopped (most likely the disk under rt_dir is full): no frame would reach the judgments again
+            why = f"writing the stream to {self.rt_dir} failed ({w.error})"
+            self._stop_stream(why + f"; trying again in {RESTART_BACKOFF_S:g} s")
+            self._next_try = time.time() + RESTART_BACKOFF_S
+            with self._lock:
+                self.state, self.detail = "error", why
             return
         while True:
             with w._lock:
@@ -627,13 +635,13 @@ _monitor_lock = threading.Lock()
 
 
 def monitor() -> RealtimeMonitor:
-    """The process-wide monitor, configured like the capture manager (``CAPTURE_BOARD``, ``CAPTURE_DIR``,
-    ``CAPTURE_LOCK``) plus ``REALTIME_DIR``."""
+    """The process-wide monitor, configured like the capture manager (``BOARD``, ``WIRED_IFACE`` and ``CAPTURE_DIR``
+    from ``backend.rig``, ``CAPTURE_LOCK``) plus ``REALTIME_DIR``."""
     global _monitor
     with _monitor_lock:
         if _monitor is None:
             env = os.environ
-            _monitor = RealtimeMonitor(board=env.get("CAPTURE_BOARD", capture_control.DEFAULT_BOARD) or None,
-                                       capture_dir=env.get("CAPTURE_DIR") or None,
+            _monitor = RealtimeMonitor(board=rig.get("BOARD"), wired_iface=rig.get("WIRED_IFACE"),
+                                       capture_dir=rig.get("CAPTURE_DIR"),
                                        local_lock=env.get("CAPTURE_LOCK", capture_control.LOCAL_LOCK))
         return _monitor

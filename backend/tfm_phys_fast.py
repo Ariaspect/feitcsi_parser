@@ -1,5 +1,5 @@
-"""The final model's series (``backend.tfm_phys``) computed faster, for the board (user 2026-11-13: cut the ~5 s a
-minute without losing accuracy). Same channels, same formulas, same windows as ``tfm_phys.series``; only how the
+"""The final model's series (``backend.tfm_phys``) computed faster, for the board (2026-11-13: to cut the ~5 s
+a minute without losing accuracy). Same channels, same formulas, same windows as ``tfm_phys.series``; only how the
 arithmetic is arranged changes, so values agree to floating-point rounding. numpy only. The Physics tab, the Realtime
 tab and the board compute their series with this.
 
@@ -44,10 +44,7 @@ from backend.presence import fractional_motion
 from backend.tfm_phys import PHYS_CHANNELS, sync_average
 
 N = TS.N
-FS_FFT = 8192            # FarSense's padded DFT size, its angle count and keep fraction (tfm_series._fs_windows)
-FS_THETA = 200
-FS_KEEP = 0.65
-FS_BAND = (10.0, 30.0)
+FS_FFT, FS_THETA, FS_KEEP, FS_BAND = TS.FS_FFT, TS.FS_THETA, TS.FS_KEEP, TS.FS_BAND   # tfm_series._fs_windows' FarSense
 
 
 # ----------------------------------------------------------------------------------------------- small pieces
@@ -360,14 +357,14 @@ def combine_autocorrelations(pattern: np.ndarray, bnr: np.ndarray) -> tuple[np.n
 def farsense_pk(z: np.ndarray, fab: np.ndarray, fs: float, rpm: bool = True) -> tuple[np.ndarray, np.ndarray | None]:
     """``tfm_series._fs_windows(z, fab, fs, 0)``: (pk, rpm) per second; rpm only when asked."""
     n, n_sc = z.shape
-    win = min(max(farsense.MIN_WINDOW_SAMPLES, int(round(10.0 * fs))), n)
+    win = min(max(farsense.MIN_WINDOW_SAMPLES, int(round(TS.FS_WINDOW * fs))), n)
     hop = max(1, int(round(TS.FS_HOP * fs)))
     lag_hi = int(round(fs * 60.0 / FS_BAND[0]))
     if (win < farsense.MIN_WINDOW_SAMPLES or lag_hi + 1 >= win or win > FS_FFT or not np.isfinite(z).all()
             or FS_BAND[1] / 60.0 >= fs / 2.0):
         a, b = TS._fs_windows(z, fab, fs, 0)
         return a, (b if rpm else None)
-    smooth = farsense.smooth_ratio(z, fs, seconds=1.0, order=3)
+    smooth = farsense.smooth_ratio(z, fs, seconds=TS.FS_SAVGOL[0], order=TS.FS_SAVGOL[1])
     starts = np.arange(0, n - win + 1, hop)
     kb = farsense.band_bins(fs, FS_BAND, FS_FFT)
     nk = kb.size
@@ -391,7 +388,7 @@ def farsense_pk(z: np.ndarray, fab: np.ndarray, fs: float, rpm: bool = True) -> 
     rp = np.full(nw, np.nan)
     for i, st in enumerate(starts):
         st = int(st)
-        if fab[st:st + win].mean() > farsense.MAX_GAP_FRACTION:
+        if fab[st:st + win].mean() > TS.FS_MAX_GAP:
             unknown[i] = True
             continue
         P = seg[i0[i]].copy()
@@ -430,17 +427,19 @@ def farsense_pk(z: np.ndarray, fab: np.ndarray, fs: float, rpm: bool = True) -> 
         if rpm:
             sf = frac[st: st + win - 1]
             level = float(np.nanmedian(sf)) if sf.size and np.isfinite(sf).any() else float("nan")
-            if np.isfinite(level) and level <= 1e9 and np.isfinite(pk["lag_refined"]) and pn >= -1.0:
+            if (np.isfinite(level) and level <= TS.FS_MOTION_HI and np.isfinite(pk["lag_refined"])
+                    and pn >= TS.FS_MIN_PEAK):
                 rp[i] = 60.0 * fs / pk["lag_refined"]
-    un = np.repeat(unknown, 2)[: 2 * nw - 1]
-    pkv = np.where(un, np.nan, np.repeat(acf, 2)[: 2 * nw - 1]).astype(float)
-    cidx = (np.arange(len(pkv)) + 5).astype(int)
+    h, m = TS.fs_hold(nw)
+    un = np.repeat(unknown, h)[:m]
+    pkv = np.where(un, np.nan, np.repeat(acf, h)[:m]).astype(float)
+    cidx = (np.arange(len(pkv)) + TS.FS_WINDOW / 2).astype(int)
     ok = cidx < N
     A, B = np.full(N, np.nan), np.full(N, np.nan)
     A[cidx[ok]] = pkv[ok]
     if not rpm:
         return A, None
-    B[cidx[ok]] = np.repeat(rp, 2)[: 2 * nw - 1][ok]
+    B[cidx[ok]] = np.repeat(rp, h)[:m][ok]
     return A, B
 
 

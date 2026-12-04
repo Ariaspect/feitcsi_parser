@@ -1,4 +1,4 @@
-"""Tests for the e2e deployment (user 2026-11-18): backend.e2e_np (numpy inference), backend.stream_e2e (the
+"""Tests for the e2e deployment: backend.e2e_np (numpy inference), backend.stream_e2e (the
 streaming window, calibration and judgment) and the bundle backend/e2e_deploy (experiments/e2e/deploy_bundle_xt.py:
 the deck's E2E model)."""
 

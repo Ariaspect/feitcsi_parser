@@ -10,14 +10,15 @@ Sources, in order of authority
 
 Rules
   * A capture is one minute when its camera span is 45-75 s (file size when there is no sidecar); nothing else is listed.
-  * env#1 = up to and including 09/30, env#2 = from 10/01 (user, 2026-10-09; the 09/29 -> 09/30 cron ran unbroken).
+  * env#1 = up to and including 09/30, env#2 = from 10/01 (set 2026-10-09; the 09/29 -> 09/30 cron ran unbroken).
   * label is binary: "occupied" means a human is present; robot and fan captures are "empty" with nonhuman=1.
   * activity is a stratum for error analysis, never a training target.
   * A capture the table does not mention is never given a guessed label for training: it gets use=0 and a reason.
     The label column still carries the best available evidence (camera, sidecar) so the user can flip use to 1.
 
 Usage
-  python scripts/build_ground_truth.py --captures /home/lg_csi/lg_csi_captures [--out data/ground_truth.csv]
+  python scripts/build_ground_truth.py --captures CAPTURES [--out data/ground_truth.csv]
+  (CAPTURES: the dataset's capture directory, laid out as <yyyymmdd>/<stem>.bin with sidecars)
 Exit status is 1 when the table and the files disagree (a listed time without a file, a range count that is off).
 """
 from __future__ import annotations

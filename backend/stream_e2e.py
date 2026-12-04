@@ -1,4 +1,4 @@
-"""Streaming e2e model (user 2026-11-18: "앞으로 e2e 모델은 현재 후보로 배포해"): sbo.B.lfhftl.st16.att.noaug on the
+"""Streaming e2e model (the deck's E2E model, deployed 2026-11-18): sbo.B.lfhftl.st16.att.noaug on the
 always-on board stream -- every 5 s the last 61 s, the same windows as the final model's stream (``stream_phys``).
 
 Model (bundle ``backend/e2e_deploy``, made by experiments/e2e/deploy_bundle_xt.py on lg: the deck's E2E model, the same
@@ -37,8 +37,8 @@ CFG: dict[str, Any] = META["cfg"]
 OFFS: list[int] = list(META["offsets"])
 STARTS: list[int] = list(META["starts_idx"])
 NEED = N.bins_used(CFG, OFFS)
-WINDOW_S = 61.0          # the training windows: [0, 61) s of a one-minute capture
-HOP_S = 5.0
+WINDOW_S = af8.WINDOW_SECONDS      # the training windows: [0, 61) s of a one-minute capture
+HOP_S = af8.HOP_SECONDS
 # A window runs WINDOW_S from its first frame, which falls up to a frame interval after ``end - WINDOW_S``; ending
 # this far behind the newest frame keeps every frame of it already in the ring.
 LAG_MS = 500
@@ -240,7 +240,7 @@ class Model:
 
 def _judge_pool(pool: "N.Pool", arr: np.ndarray, scale: np.ndarray) -> float:
     """judge_fast's logit with the six test inputs split over the pool's processes (per input on the board's numpy,
-    see e2e_np.judge_par)."""
+    as the study's experiments/e2e/e2e_np.py judge_par)."""
     inputs = [(s0, o) for s0 in STARTS for o in OFFS]
     ig = [g for g in np.array_split(np.arange(len(inputs)), len(pool.cores)) if g.size]
     vals = arr[:, NEED]

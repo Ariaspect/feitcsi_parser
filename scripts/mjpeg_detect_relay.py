@@ -1,20 +1,16 @@
 #!/usr/bin/env python3
 """Serve a live MJPEG stream with YOLO person boxes drawn on it.
 
-Same stdin contract as the plain relay ``scripts/webcam_stream.sh`` feeds
-(``mjpeg_relay.py``, kept on lg, not in this repository) -- concatenated JPEGs
-in, HTTP multipart out on loopback, viewable through an ssh tunnel -- with a
-detector spliced into the middle. The webcam is on the laptop and the GPU is here, so
-the split that makes sense is: laptop encodes and ships raw MJPEG over ssh,
-this host decodes, detects, annotates, and serves.
+Concatenated JPEGs in on stdin, HTTP multipart out on loopback, with a
+detector spliced into the middle: the reader decodes, the detector annotates,
+the server sends. ``scripts/webcam_stream.sh`` feeds it the camera's own MJPEG:
 
-    # on the laptop
-    ffmpeg -f v4l2 -i /dev/video2 -f image2pipe -c:v mjpeg - \\
-      | ssh lg '/home/lg_csi/feitcsi_parser/.venv/bin/python \\
-                /home/lg_csi/feitcsi_parser/scripts/mjpeg_detect_relay.py --roi 200,280,400,480'
+    scripts/webcam_stream.sh            # then open http://127.0.0.1:8001
 
-    # on the laptop, in another shell
-    ssh -N -L 8001:127.0.0.1:8001 lg    # then open http://127.0.0.1:8001
+or by hand:
+
+    ffmpeg -f v4l2 -input_format mjpeg -i "$WEBCAM_DEV" -c:v copy -f mjpeg - \\
+      | .venv/bin/python scripts/mjpeg_detect_relay.py --model yolo11n.pt --roi 200,280,400,480
 
 THE FRAME-DROPPING IS THE DESIGN. Three stages run concurrently and each keeps
 only the newest frame it has been handed: the reader overwrites the raw slot,
@@ -23,9 +19,9 @@ that slot when a client is ready for it. Nothing queues. A detector slower
 than the camera therefore degrades into a lower frame rate on an
 always-current picture, which is what you want when the picture is being used
 to watch a room -- rather than into a growing backlog that drifts further from
-live the longer it runs. Inference on a 640x480 frame costs ~18 ms on the
-5090 against ~33 ms between frames at 30 fps, so in practice it keeps up and
-the dropping is insurance, not the normal path.
+live the longer it runs. Inference on a 640x480 frame costs ~18 ms on an
+RTX 5090 against ~33 ms between frames at 30 fps, so on a GPU it keeps up and
+the dropping is insurance; on a CPU the frame rate drops instead.
 
 A frame the detector cannot handle is served raw rather than dropped: losing
 the boxes on one frame is a worse outcome than losing the picture, and a
@@ -42,10 +38,8 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-# See cv_presence.py: absolute so an ssh invocation resolves it, CV_WEIGHTS to
-# override it anywhere the models do not live there.
-DEFAULT_WEIGHTS = os.environ.get("CV_WEIGHTS", "/home/lg_csi/models/yolo11n.pt")
-DEFAULT_CONFIG_DIR = "/home/lg_csi/models/.ultralytics"
+# See cv_presence.py: --model, else CV_WEIGHTS; no default path.
+DEFAULT_WEIGHTS = os.environ.get("CV_WEIGHTS") or None
 PERSON_CLASS = 0
 BOUNDARY = "frameboundary"
 
@@ -67,7 +61,7 @@ _ready = threading.Event()
 # The ROI is mutable at runtime. Re-fitting it is the single most common thing
 # anyone needs to do -- it is a rectangle in a particular room, so it is wrong
 # the moment the camera moves -- and restarting to change it would tear down
-# the laptop's ffmpeg and the ssh pipe with it. GET /roi retunes it in place.
+# the camera's ffmpeg pipe with it. GET /roi retunes it in place.
 _roi_lock = threading.Lock()
 _roi: tuple[float, float, float, float] | None = None
 _stats = {"in": 0, "detected": 0, "dropped": 0, "failed": 0}
@@ -378,7 +372,8 @@ def main() -> int:
         description="Relay an MJPEG stream with YOLO person boxes drawn on it.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter)
     ap.add_argument("--port", type=int, default=8001, help="loopback port to serve on")
-    ap.add_argument("--model", default=DEFAULT_WEIGHTS)
+    ap.add_argument("--model", default=DEFAULT_WEIGHTS, required=DEFAULT_WEIGHTS is None,
+                    help="YOLO weights (default: $CV_WEIGHTS)")
     ap.add_argument("--conf", type=float, default=0.25)
     ap.add_argument("--imgsz", type=int, default=640)
     ap.add_argument("--device", default=None, help="cuda:0 / cpu (default: ultralytics picks)")
@@ -410,7 +405,6 @@ def main() -> int:
         print(f"error: weights not found: {args.model}", file=sys.stderr)
         return 2
 
-    os.environ.setdefault("YOLO_CONFIG_DIR", DEFAULT_CONFIG_DIR)
 
     srv = Server(("127.0.0.1", args.port), Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -419,7 +413,7 @@ def main() -> int:
           f"/roi?x1=&y1=&x2=&y2= or /roi?clear=1 to retune live)",
           file=sys.stderr, flush=True)
 
-    # The reader owns the main thread (as in the plain relay, mjpeg_relay.py):
+    # The reader owns the main thread:
     # end-of-stream must end the process, or an orphan keeps holding the port.
     try:
         reader()

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import stat
+import subprocess
 import time
 from pathlib import Path
 
@@ -27,16 +28,16 @@ log() { printf '%s  %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >>"$LOG"; }
 mkdir -p "$CAPTURE_DIR"
 # runs of 10 s or less sleep FAKE_SLEEP instead (the tests that stop a run mid-way ask for 60 s)
 SLEEP=$DUR; if [ "$DUR" -le 10 ] && [ -n "${FAKE_SLEEP:-}" ]; then SLEEP=$FAKE_SLEEP; fi
-echo "retain=$RETAIN_DAYS upload=$UPLOAD cv=$CV ping=$PING_INTERVAL" >"$CAPTURE_DIR/env.seen"
+echo "retain=$RETAIN_DAYS cv=$CV ping=$PING_INTERVAL board=[$BOARD] iface=[$WIRED_IFACE] lock=$CAPTURE_LOCK" >"$CAPTURE_DIR/env.seen"
 if [ "${FAKE_MODE:-ok}" = skip ]; then log "SKIP  previous capture still running"; exit 0; fi
 if [ "${FAKE_MODE:-ok}" = abort ]; then log "ABORT board 192.0.2.1 unreachable and serial wake failed"; exit 1; fi
 STAMP=$(date '+%Y%m%d_%H%M%S')
 sleep 5000 &          # the lingering child a real run has (webcam grabber)
 if [ "${FAKE_MODE:-ok}" = wifi ]; then
-    log "LINK  wifi board 192.0.2.23 via wlo1 (recorded on the board, fetched after)"
+    log "LINK  wifi board 192.0.2.23 via wlan0 (recorded on the board, fetched after)"
     log "SPOOL /tmp/csi_spool_$STAMP.bin on the board"
 fi
-log "START $STAMP.bin  ${DUR}s via enp1s0  (99999MB free)"
+log "START $STAMP.bin  ${DUR}s via eth1  (99999MB free)"
 : >"$CAPTURE_DIR/$STAMP.bin"
 sleep "$SLEEP"
 echo data >>"$CAPTURE_DIR/$STAMP.bin"
@@ -59,8 +60,8 @@ def fake(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 
 def make_manager(script: Path, capdir: Path, tmp_path: Path) -> CaptureManager:
-    return CaptureManager(script=script, capture_dir=capdir, board=None, remote=None,
-                          local_lock=str(tmp_path / "lock"), frame_tmp=str(tmp_path / "frames"))
+    return CaptureManager(script=script, capture_dir=capdir, local_lock=str(tmp_path / "lock"),
+                          frame_tmp=str(tmp_path / "frames"))
 
 
 def wait_until(pred, timeout=15.0):
@@ -94,7 +95,7 @@ def test_single_capture_runs_to_done_and_reads_the_stamp(fake, tmp_path):
     assert run["outcome"] == "done" and run["rc"] == 0
     assert run["stamp"] and (capdir / f"{run['stamp']}.bin").read_text() == "data\n"
     assert run["summary"].startswith("DONE")
-    assert (capdir / "env.seen").read_text().strip() == "retain=0 upload=1 cv=1 ping=0.02"
+    assert (capdir / "env.seen").read_text().strip() == f"retain=0 cv=0 ping=0.02 board=[] iface=[] lock={tmp_path / 'lock'}"
     assert any("START" in line for line in s["log"]) and any("job: 1 x 10 s, delay 0 s, gap 0 s, stimulus every 0.02 s" in line for line in s["log"])
 
 
@@ -135,8 +136,7 @@ def test_a_wifi_run_is_cleaned_up_at_the_address_and_spool_it_used(fake, tmp_pat
     assert f"rm -f '/tmp/csi_spool_{cur['stamp']}.bin'" in command and "set_csi 0" in command
 
 
-def test_the_link_follows_the_route_and_the_ssid(tmp_path, monkeypatch):
-    m = CaptureManager(script=tmp_path / "x.sh", capture_dir=tmp_path, board="192.168.50.80", remote=None)
+def test_the_link_follows_the_rig_the_route_and_the_ssid(tmp_path, monkeypatch):
     answers = {}
 
     def run(cmd, **kw):
@@ -146,15 +146,70 @@ def test_the_link_follows_the_route_and_the_ssid(tmp_path, monkeypatch):
         return R()
 
     monkeypatch.setattr(capture_control.subprocess, "run", run)
-    answers.update(ip="192.168.50.80 dev enp1s0 src 192.168.50.1 uid 1000", iw="")
-    assert m._link() == ("wired", "cable (enp1s0)", "192.168.50.80")
-    answers.update(ip="192.168.50.80 via 10.249.38.1 dev wlo1 src 10.249.38.30", iw="Connected to x\n\tSSID: Welcome_KAIST\n")
+    x = tmp_path / "x.sh"
+    # nothing in rig.env: no link, and nothing is asked of the system
+    link, why, addr = CaptureManager(script=x, capture_dir=tmp_path)._link()
+    assert link == "none" and "rig.env" in why and addr is None
+    m = CaptureManager(script=x, capture_dir=tmp_path, board="192.0.2.10", wired_iface="eth1", wifi_ssid="LabAP")
+    answers.update(ip="192.0.2.10 dev eth1 src 192.0.2.1 uid 1000", iw="")
+    assert m._link() == ("wired", "cable (eth1)", "192.0.2.10")
+    # cable out: the board's WiFi address is not known yet
+    answers.update(ip="192.0.2.10 via 198.51.100.1 dev wlan0 src 198.51.100.30", iw="Connected to x\n\tSSID: Campus\n")
     link, why, addr = m._link()
-    assert link == "none" and "Welcome_KAIST" in why and addr is None
-    answers.update(ip="192.168.50.80 dev wlo1 src 192.168.50.31", iw="Connected to x\n\tSSID: ASUS_00_5G\n")
-    assert m._link()[0] == "wifi" and m._link()[2] is None            # address not recorded yet
-    (tmp_path / ".board_wlan0").write_text("192.168.50.23 aa:bb:cc:dd:ee:ff\n")
-    assert m._link()[2] == "192.168.50.23"
+    assert link == "none" and "unknown" in why and addr is None
+    # known (a wired run recorded it), but this laptop is on another network
+    (tmp_path / ".board_wlan0").write_text("198.51.100.23 aa:bb:cc:dd:ee:ff\n")
+    link, why, addr = m._link()
+    assert link == "none" and "Campus" in why and "LabAP" in why
+    answers.update(ip="198.51.100.23 dev wlan0 src 198.51.100.31", iw="Connected to x\n\tSSID: LabAP\n")
+    assert m._link() == ("wifi", "LabAP (wlan0); recorded on the board, fetched after", "198.51.100.23")
+    # no cable configured at all: WiFi only, at the address rig.env gives
+    w = CaptureManager(script=x, capture_dir=tmp_path, wifi_ssid="LabAP", board_wifi="198.51.100.40")
+    answers.update(ip="198.51.100.40 dev wlan0 src 198.51.100.31")
+    assert w._link() == ("wifi", "LabAP (wlan0); recorded on the board, fetched after", "198.51.100.40")
+    # a cable but no WIFI_SSID, and the cable is out
+    c = CaptureManager(script=x, capture_dir=tmp_path, board="192.0.2.10", wired_iface="eth1")
+    answers.update(ip="192.0.2.10 via 198.51.100.1 dev wlan0 src 198.51.100.30")
+    link, why, addr = c._link()
+    assert link == "none" and "WIFI_SSID" in why and addr is None
+
+
+def test_the_rig_is_handed_to_the_script(fake, tmp_path):
+    script, capdir = fake
+    m = CaptureManager(script=script, capture_dir=capdir, board="192.0.2.10", wired_iface="eth1",
+                       local_lock=str(tmp_path / "lock"), frame_tmp=str(tmp_path / "frames"))
+    m.start(duration_s=10, delay_s=0, count=1, label=True)
+    assert wait_until(lambda: not m.status()["busy"], timeout=25)
+    assert (capdir / "env.seen").read_text().strip() == \
+        f"retain=0 cv=1 ping=0.02 board=[192.0.2.10] iface=[eth1] lock={tmp_path / 'lock'}"
+    s = m.status()
+    assert (s["board"], s["wired_iface"], s["wifi_ssid"], s["webcam_dev"]) == ("192.0.2.10", "eth1", None, None)
+
+
+RIG_KEYS = ("BOARD", "WIRED_IFACE", "WIFI_SSID", "WEBCAM_DEV", "CV_WEIGHTS", "TIO_SESSION")
+
+
+def test_the_server_and_the_scripts_read_rig_env_alike(tmp_path, monkeypatch):
+    """backend.rig and scripts/rig_env.sh: the same values from the same file, and the environment wins in both."""
+    from backend import rig
+
+    f = tmp_path / "rig.env"
+    f.write_text("# the rig\nBOARD=192.0.2.10\n  WIRED_IFACE = eth1  \nWIFI_SSID=\"Lab AP\"\nWEBCAM_DEV=\n"
+                 "CV_WEIGHTS='/w/yolo.pt'\nTIO_SESSION=fromfile\nnot a pair\n")
+    for key in RIG_KEYS:
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("RIG_ENV", str(f))
+    monkeypatch.setenv("TIO_SESSION", "fromenv")
+    want = {"BOARD": "192.0.2.10", "WIRED_IFACE": "eth1", "WIFI_SSID": "Lab AP", "WEBCAM_DEV": None,
+            "CV_WEIGHTS": "/w/yolo.pt", "TIO_SESSION": "fromenv"}
+    assert {k: rig.get(k) for k in RIG_KEYS} == want
+    loader = capture_control.REPO / "scripts" / "rig_env.sh"
+    out = subprocess.run(["bash", "-c", '. "$1"; for k in ' + " ".join(RIG_KEYS) + '; do printf "%s=%s\\n" "$k" "${!k}"; done',
+                          "_", str(loader)], capture_output=True, text=True, check=True).stdout
+    assert dict(line.split("=", 1) for line in out.splitlines()) == {k: v or "" for k, v in want.items()}
+    # no file: nothing configured
+    monkeypatch.setenv("RIG_ENV", str(tmp_path / "missing.env"))
+    assert rig.get("BOARD") is None
 
 
 def test_stop_during_countdown_runs_nothing(fake, tmp_path):
@@ -196,7 +251,7 @@ def test_a_skipped_or_aborted_run_stops_the_batch_with_the_scripts_reason(fake, 
 def test_sidecar_is_written_when_the_operator_gave_a_scenario(fake, tmp_path):
     script, capdir = fake
     m = make_manager(script, capdir, tmp_path)
-    m.start(duration_s=10, delay_s=0, count=1, room="env2", scenario="fan rotating", note="  AP height  ", upload=False, label=False, presence="empty")
+    m.start(duration_s=10, delay_s=0, count=1, room="env2", scenario="fan rotating", note="  AP height  ", label=False, presence="empty")
     assert wait_until(lambda: not m.status()["busy"], timeout=25)
     run = m.status()["runs"][0]
     side = capdir / f"{run['stamp']}_meta.json"
@@ -207,7 +262,7 @@ def test_sidecar_is_written_when_the_operator_gave_a_scenario(fake, tmp_path):
     assert meta["scenario_source"] == "operator_reported_at_capture" and meta["requested_duration_s"] == 10
     assert meta["stimulus_interval_s"] == 0.02
     assert meta["presence"] == "empty" and meta["presence_source"] == "operator_manual"
-    assert (capdir / "env.seen").read_text().strip() == "retain=0 upload=0 cv=0 ping=0.02"
+    assert (capdir / "env.seen").read_text().strip().startswith("retain=0 cv=0 ping=0.02 ")
 
 
 def test_validation_and_busy_rules(fake, tmp_path):
@@ -241,8 +296,6 @@ def test_api_round_trip(fake, tmp_path, monkeypatch):
     script, capdir = fake
     monkeypatch.setenv("CAPTURE_SCRIPT", str(script))
     monkeypatch.setenv("CAPTURE_DIR", str(capdir))
-    monkeypatch.setenv("CAPTURE_BOARD", "")
-    monkeypatch.setenv("CAPTURE_REMOTE", "")
     monkeypatch.setenv("CAPTURE_LOCK", str(tmp_path / "lock"))   # not the real one: a capture may be running outside the tests
     capture_control.reset_manager()
     from backend.app import app
@@ -250,6 +303,8 @@ def test_api_round_trip(fake, tmp_path, monkeypatch):
     try:
         s = client.get("/api/capture/status").json()
         assert s["state"] == "idle" and s["busy"] is False and "limits" in s and s["ping_interval"] == 0.02
+        assert s["board"] is None and s["capture_dir"] == str(capdir)        # tests run with RIG_ENV=/dev/null
+        assert client.post("/api/capture/sync").status_code in (404, 405)    # no collection host any more
         bad = client.post("/api/capture/start", json={"duration_s": 1})
         assert bad.status_code == 400
         ok = client.post("/api/capture/start", json={"duration_s": 60, "delay_s": 30, "count": 2})
@@ -261,80 +316,3 @@ def test_api_round_trip(fake, tmp_path, monkeypatch):
     finally:
         capture_control.manager().stop()
         capture_control.reset_manager()
-
-
-def test_proxy_mode_forwards_to_the_capture_laptop(monkeypatch):
-    """A server that is not the laptop (lg) hands /api/capture/* to the laptop's server and passes its answers through."""
-    import json as _json
-    import threading
-    from http.server import BaseHTTPRequestHandler, HTTPServer
-
-    seen = []
-
-    class Laptop(BaseHTTPRequestHandler):
-        def log_message(self, *a):  # quiet
-            pass
-
-        def _send(self, code, body):
-            data = _json.dumps(body).encode()
-            self.send_response(code); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(data)))
-            self.end_headers(); self.wfile.write(data)
-
-        def do_GET(self):
-            seen.append(("GET", self.path, None))
-            self._send(200, {"state": "idle", "busy": False, "runs": [], "log": [], "host": "cyphylab"})
-
-        def do_POST(self):
-            n = int(self.headers.get("Content-Length") or 0)
-            body = _json.loads(self.rfile.read(n) or b"{}") if n else None
-            seen.append(("POST", self.path, body))
-            if self.path.endswith("/start") and body and body.get("count") == 99:
-                self._send(409, {"detail": "a capture job is already running; stop it first"})
-            else:
-                self._send(200, {"state": "countdown" if self.path.endswith("/start") else "idle", "busy": self.path.endswith("/start"), "runs": [], "log": [], "host": "cyphylab"})
-
-    srv = HTTPServer(("127.0.0.1", 0), Laptop)
-    t = threading.Thread(target=srv.serve_forever, daemon=True); t.start()
-    try:
-        monkeypatch.setattr(capture_control, "PROXY_URL", f"http://127.0.0.1:{srv.server_port}")
-        from backend.app import app
-        client = TestClient(app)
-        s = client.get("/api/capture/status").json()
-        assert s["host"] == "cyphylab" and s["proxied_via"].endswith(str(srv.server_port)) and s["proxy_host"]
-        ok = client.post("/api/capture/start", json={"duration_s": 60, "delay_s": 5, "count": 2})
-        assert ok.status_code == 200 and ok.json()["state"] == "countdown"
-        assert seen[-1][0] == "POST" and seen[-1][1] == "/api/capture/start" and seen[-1][2]["count"] == 2 and seen[-1][2]["duration_s"] == 60
-        busy = client.post("/api/capture/start", json={"count": 99})
-        assert busy.status_code == 409 and "already running" in busy.json()["detail"]
-        assert client.post("/api/capture/stop").json()["state"] == "idle"
-    finally:
-        srv.shutdown()
-        srv.server_close()          # the port refuses, as it does when the tunnel is down
-    # tunnel down -> 503, not a hang
-    monkeypatch.setattr(capture_control, "PROXY_URL", f"http://127.0.0.1:{srv.server_port}")
-    from backend.app import app as app2
-    r = TestClient(app2).get("/api/capture/status")
-    assert r.status_code == 503 and "not reachable" in r.json()["detail"]
-
-
-def test_sync_runs_after_a_job_and_on_request(fake, tmp_path):
-    """The catch-up script runs after a job with upload on, on request, and its last line becomes the status."""
-    script, capdir = fake
-    sync = tmp_path / "scripts" / "sync_captures.sh"
-    sync.write_text("#!/usr/bin/env bash\nif [ \"${1:-}\" = --check ]; then echo 'pending 2'; exit 0; fi\n"
-                    "echo \"uploaded 1, failed 0, labelled 0, pending-before 1\"\n")
-    sync.chmod(sync.stat().st_mode | stat.S_IEXEC)
-    m = CaptureManager(script=script, capture_dir=capdir, board=None, remote="lg-fake",
-                       local_lock=str(tmp_path / "lock"), frame_tmp=str(tmp_path / "frames"), sync_script=sync)
-    m.start(duration_s=10, delay_s=0, count=1, upload=True)
-    assert wait_until(lambda: not m.status()["busy"], timeout=25)
-    assert wait_until(lambda: m.status()["sync"]["last_result"] is not None and not m.status()["sync"]["running"], timeout=10)
-    s = m.status()["sync"]
-    assert s["last_result"].startswith("uploaded 1") and s["pending"] == 2 and s["error"] is None
-    assert any("sync to lg-fake started (after the job)" in l for l in m.status()["log"])
-    assert m.start_sync() is True
-    assert wait_until(lambda: not m.status()["sync"]["running"], timeout=10)
-    assert sum("sync to lg-fake started" in l for l in m.status()["log"]) == 2
-    # no remote configured -> nothing to sync, no thread
-    n = CaptureManager(script=script, capture_dir=capdir, board=None, remote=None, local_lock=str(tmp_path / "lock2"), sync_script=sync)
-    assert n.start_sync() is False and n.status()["sync"]["last_result"] is None

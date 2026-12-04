@@ -46,8 +46,8 @@ reads the board's MediaTek `.bin` captures only.
 The channels, the calibration folds and the weights file are described in
 `backend/tfm_phys.py`'s module docstring.
 
-**Training** is not part of the runtime. It ran on the collection host
-(`lg`) with PyTorch and scikit-learn, which are deliberately not dependencies of this package:
+**Training** is not part of the runtime. It ran on the lab's GPU server
+(`lg`, the name in the paths below) with PyTorch and scikit-learn, which are deliberately not dependencies of this package:
 the scripts are under `experiments/final_window_swa_20261130/lg/scripts/`, and
 `lg/reproduce/` (`setup.sh`, `run.sh`, `compare.py`) retrains the 60-s and
 30-s models from this checkout with a Python that has numpy, pandas,
@@ -68,6 +68,7 @@ other results were removed on 2026-12-02 and are in the git history at
 | `docs/` | `capture_tab.md` (capture controls), `farsense.md` (the FarSense breathing pipeline the model's `pk_w` / `rpm` channels use), `literature.md` (survey of CSI presence work) |
 | `experiments/` | the final deck's training, evaluation and results (see `DELIVERABLES.md`) |
 | `captures/` | not in git: the captures, or a symlink to them (see [Capture paths](#capture-paths)) |
+| `rig.env.example` | template of `rig.env` (not in git): this machine's board address, wired interface, AP and webcam (see [Connecting the board](#connecting-the-board)) |
 
 ## Prerequisites
 
@@ -77,8 +78,18 @@ Install once on your system:
 |---|---|---|
 | [Python](https://www.python.org/) ≥3.12 | Backend runtime | `pyenv install 3.12` or system package |
 | [uv](https://docs.astral.sh/uv/) | Python dependency management | `curl -LsSf https://astral.sh/uv/install.sh \| sh` |
-| [Node.js](https://nodejs.org/) ≥18 | Frontend build | `nvm install 18` or system package |
+| [Node.js](https://nodejs.org/) ≥20 | Frontend build (Tailwind 4 needs 20) | `nvm install 20` or system package |
 | [npm](https://www.npmjs.com/) ≥9 | Frontend dependency management | bundled with Node |
+
+On the machine wired to the board (capture and Realtime only; see [Connecting the board](#connecting-the-board)):
+
+| Tool | Why |
+|---|---|
+| `ssh` (OpenSSH client), with a key the board accepts | every capture, the Realtime stream and the board runner reach the board over ssh |
+| `ip`, `iw`, `ping`, `fuser` (iproute2, iw, iputils, psmisc) | the capture script's link checks |
+| `tmux` and [`tio`](https://github.com/tio/tio) | the serial console, for waking a sleeping board |
+| `v4l2-ctl` (v4l-utils) | webcam frames beside each capture (optional) |
+| `ffmpeg` | the live webcam view, `scripts/webcam_stream.sh` (optional) |
 
 ## Setup
 
@@ -122,11 +133,10 @@ Frontend on `:5173` (proxies `/api` → `:8000`):
 npm run dev:frontend
 ```
 
-### On a remote server (backend and frontend, one port)
+### Serving other machines (backend and frontend, one port)
 
-The way to run this on the collection host. uvicorn serves `/api` **and** the
-built frontend from the same origin, so there is nothing to proxy, no CORS, and
-no backend port for the client to know about.
+uvicorn serves `/api` **and** the built frontend from the same origin, so there
+is nothing to proxy, no CORS, and no backend port for the client to know about.
 
 ```bash
 # once, on the server
@@ -139,10 +149,11 @@ npm run build                # frontend/dist
 HOST=0.0.0.0 npm run serve   # :8000; PORT=9000 to move it
 ```
 
-Open `http://<host>:8000` — e.g. http://lg:8000. Every tab works over this
-one port. The capture controls and the Realtime tab need the board: a server
-that cannot reach it forwards them to the capture laptop when started with
-`CAPTURE_PROXY_URL` (see [`docs/capture_tab.md`](docs/capture_tab.md)).
+Open `http://<host>:8000`. Every tab works over this one port. The capture
+controls and the Realtime tab act on the board from the machine the server runs
+on, so they work only where that machine is the one wired to the board
+([Connecting the board](#connecting-the-board)); elsewhere the server shows the
+captures it can read.
 
 Four things decide whether it stays working:
 
@@ -159,8 +170,7 @@ Four things decide whether it stays working:
   a symlink into a data mount is the simplest option. To name the directory
   instead, set `CSI_CAPTURE_ROOTS` to an `os.pathsep`-separated list of
   extra roots (`CSI_CAPTURE_ROOTS=/data/csi:/mnt/lab`). Requests for paths
-  outside every root are refused. `scripts/csi_live_ship.sh` writes growing
-  captures here, and a live view works on them as it does locally.
+  outside every root are refused.
 - **Open the port.** The server binds `0.0.0.0`; the firewall still has to
   allow it, and nothing in the app authenticates — put it on a trusted network,
   or behind something that does.
@@ -205,11 +215,11 @@ For editing on the box rather than deploying, the Vite dev server also binds
 `0.0.0.0`:
 
 ```bash
-# on the collection host
+# on the server
 npm run dev:all
 ```
 
-Open `http://<host>:5173` — e.g. http://lg:5173. The page fetches only relative
+Open `http://<host>:5173`. The page fetches only relative
 `/api` URLs and Vite forwards that prefix to uvicorn, so the browser sees one
 origin here too. uvicorn stays on loopback; nothing but Vite needs to be
 reachable.
@@ -219,7 +229,7 @@ Two environment variables adjust it:
 | Variable | Default | Effect |
 | --- | --- | --- |
 | `API_TARGET` | `http://localhost:8000` | Where `/api` is forwarded. Point it elsewhere to drive a backend on another box. |
-| `VITE_ALLOWED_HOSTS` | unset — any host | Comma-separated hostnames allowed to reach the dev server. A leading dot matches subdomains (`lg,.example.com`). |
+| `VITE_ALLOWED_HOSTS` | unset — any host | Comma-separated hostnames allowed to reach the dev server. A leading dot matches subdomains (`labserver,.example.com`). |
 
 Vite rejects requests whose `Host` header it does not recognise, which would
 otherwise block every LAN name the machine answers to; unset, the check is off,
@@ -235,17 +245,17 @@ npm run serve         # uvicorn serves API + static frontend at :8000
 ```
 
 Open http://localhost:8000. Binds loopback by default; see
-[On a remote server](#on-a-remote-server-backend-and-frontend-one-port) to
-expose it.
+[Serving other machines](#serving-other-machines-backend-and-frontend-one-port)
+to expose it.
 
 ### Server environment
 
 | Variable | Default | Effect |
 | --- | --- | --- |
 | `CSI_CAPTURE_ROOTS` | unset | Extra capture roots besides `captures/` (see [Extra roots](#extra-roots)). |
-| `CAPTURE_PROXY_URL` | unset | Forward `/api/capture/*` and `/api/realtime/*` to the capture laptop's server (proxy mode). |
-| `CAPTURE_BOARD`, `CAPTURE_DIR`, `CAPTURE_LOCK`, `CAPTURE_SCRIPT`, `CAPTURE_SYNC_SCRIPT`, `CAPTURE_REMOTE`, `CAPTURE_REMOTE_DIR` | see `backend/capture_control.py` | The board address, where captures go, the capture lock, the scripts, the collection host. |
-| `REALTIME_AUTOSTART` | `1` | `0` keeps the Realtime stream off at startup. |
+| `RIG_ENV` | `rig.env` in the repository | The rig file: `BOARD`, `WIRED_IFACE`, `WIFI_SSID`, `BOARD_WIFI`, `WEBCAM_DEV`, … (see [Connecting the board](#connecting-the-board)); each can also be set in the environment, which wins. |
+| `CAPTURE_DIR`, `CAPTURE_LOCK`, `CAPTURE_SCRIPT` | `captures/`, `/tmp/mtk-capture.lock`, `scripts/capture_mtk_hourly.sh` | Where captures are saved, the capture script's lock file, the script. |
+| `REALTIME_AUTOSTART` | `1` | `0` keeps the Realtime stream off at startup. With no cable in `rig.env` it only waits; it never reaches out to an unconfigured board. |
 | `REALTIME_DIR` | `/tmp/csi-realtime` | Segment files of the Realtime stream (deleted once read). |
 | `REALTIME_REF` | `~/.cache/csi-realtime/reference.npz` | The Realtime tab's install reference, kept across restarts. |
 | `REALTIME_STREAM_SECONDS` | `3601` | Length of one board stream before the next starts. |
@@ -417,7 +427,7 @@ Query params:
 | `X-Doppler-ScaleMin` / `X-Doppler-ScaleMax` | The fixed dB colour range to draw with (measured over ten captures, not fitted per view). |
 
 `X-Doppler-Fs` comes from frame timing, never from a requested width.
-Resampling a 5 Hz capture onto a wider grid manufactures peaks above its own
+Resampling an 18 Hz capture onto a 42 Hz grid manufactures peaks above its own
 Nyquist; the same mistake decimates a faster capture and truncates the top of
 its band. It is measured over the whole (filtered) capture rather than the
 frames in view, so the frequency axis does not rescale as you zoom — a short
@@ -467,7 +477,8 @@ to the capture's first sample. Absent sidecars return nulls, not an error.
 ### `GET /api/tfm-phys` (the Physics tab)
 
 Query params: `path`, `window` (default 0: a capture under 90 s has one
-window, `[0, 61)` s; a longer one is cut into `[60w, 60(w+1))` s).
+window, `[0, 61)` s; a longer one has one a minute, `[60w, 60w + 61)` s,
+whole 61-s windows as in streaming).
 
 Returns the window, the 13 channel names, the raw and calibrated series
 (13 × 61), the swing period and weights, the room and the fold, the reference
@@ -479,7 +490,7 @@ install empty minutes (the scenario C session). See `backend/tfm_phys.py`.
 
 ### `GET /api/realtime/status` (the Realtime tab)
 
-The server that reaches the board over the cable keeps its own CSI stream
+The server wired to the board keeps its own CSI stream
 open (`backend/realtime.py`: `/var/csi/csi_stream.sh` on the board, the
 capture stimulus, a ping every 0.02 s) and every 5 s judges the last 61 s
 with the final model (`backend/realtime_presence.py`: the scnC fold, trained
@@ -502,36 +513,177 @@ judged: no reference yet, or the rate was under 30 Hz.
 five complete minutes (the room must be empty); `install/cancel` stops that
 and keeps the reference in force. The reference is saved to `REALTIME_REF`.
 `POST /api/realtime/start` / `stop` start and stop the stream (it starts with
-the server unless `REALTIME_AUTOSTART=0`; stop also ends it on the board). A
-proxy-mode server forwards these.
+the server unless `REALTIME_AUTOSTART=0`; stop also ends it on the board). The
+stream needs the LAN cable (`BOARD` and `WIRED_IFACE` in `rig.env`) and the
+board script `/var/csi/csi_stream.sh`, which the first capture installs.
 
-## Board and capture
+## Connecting the board
 
-The board (`root@192.168.50.80`) is wired to the capture laptop (`enp1s0`);
-its serial console runs in `tio` inside the tmux session `tio`, which the
-capture script uses to wake the board (`ka 01 01`, then `s` for a shell, then
-eth0's address). CSI is measured on the board's wlan0, associated to the AP
-`ASUS_00_5G`, from `/proc/net/wlan/csi_data`, with a ping every 0.02 s as the
-stimulus (≈43 Hz of CSI). The webcam is `/dev/video2`. Captures land in the
-capture directory (`CAPTURE_DIR`, default `/home/cyphy/feitcsi_parser/captures`)
-as `<stamp>.bin` with `<stamp>_frames.tar` (1 JPEG/s), `<stamp>_meta.json`
-and `<stamp>_cv.json`, and are uploaded to the collection host (ssh alias
-`lg`) under `/home/lg_csi/lg_csi_captures/<YYYYMMDD>/`. The web's capture
-controls run the same script: [`docs/capture_tab.md`](docs/capture_tab.md).
+The board is reached three ways, each with its own job: the **serial console**
+wakes it and recovers it, the **LAN cable** carries the data, and **WiFi** is
+the fallback when there is no cable. Everything machine-specific lives in one
+file, `rig.env` at the repository root (git ignores it; `rig.env.example` is
+the template). The capture script, the web server and `scripts/stream_pull.py`
+all read it, and a variable already set in the environment wins. Nothing has a
+built-in default: an empty value turns its part off.
+
+```bash
+cp rig.env.example rig.env      # then fill in what this rig has
+```
+
+| Key | Path | What |
+|---|---|---|
+| `BOARD` | cable | The board's eth0 address |
+| `WIRED_IFACE` | cable | This machine's interface on the cable (`ip -br link`) |
+| `BOARD_CIDR` | cable | Prefix length the serial wake re-applies to eth0 (24 if unset) |
+| `WIFI_SSID` | WiFi | The AP the board measures; every capture checks the board is on it, and re-joins it if not |
+| `BOARD_WIFI` | WiFi | The board's wlan0 address, for captures without the cable (else learnt by one wired capture) |
+| `WIFI_PROFILE_ID` | WiFi | The board's saved luna profile for `WIFI_SSID` (optional; connman is tried either way) |
+| `TIO_SESSION` | serial | tmux session running `tio` on the board's console (`tio` if unset) |
+| `WEBCAM_DEV` | — | The webcam for the frames beside each capture (`v4l2-ctl --list-devices`); empty = no frames |
+| `CV_WEIGHTS` | — | YOLO weights for labelling the frames (optional) |
+
+| | Serial console | LAN cable | WiFi only |
+|---|---|---|---|
+| Carries the CSI | no: 115200 baud is ≈11 kB/s, the CSI ≈180 kB/s | yes, streamed while it is captured | yes, fetched after the capture |
+| Live view, Realtime tab, board-runner pull | — | yes | no |
+| What it is for | waking a sleeping board, recovery when the network is down | the normal path | when no cable is set up |
+
+### Serial console: waking and recovery
+
+The board goes to sleep on its own (power save), and asleep it answers neither
+ping nor ssh; after a reboot its network may also come up wrong. The serial
+console is the channel that still works then. It carries no data. Connect a
+USB–RS-232C adapter to the board's RS-232C control port and keep `tio` running
+in a tmux session:
+
+```bash
+dmesg | grep tty                                   # the adapter's device, e.g. /dev/ttyUSB0
+tmux new -d -s tio 'tio -b 115200 /dev/ttyUSB0'
+tmux attach -t tio                                 # to type into it yourself; detach with Ctrl-b d
+```
+
+`TIO_SESSION` names the session (`tio` if unset). When a capture finds the
+board asleep (no carrier on the cable, or no answer over WiFi), the capture
+script wakes it through that session: `ka 01 01` (LG's RS-232C power-on: `ka`
+power, `01` set id, `01` on), then `s` to leave the TV's control mode for a
+shell, then, with a cable configured, `ip addr add $BOARD/$BOARD_CIDR dev eth0`
+in case the address did not survive. It waits up to about three minutes for the
+board to answer. It types into the pane only while `tio` is the pane's running
+command, so a pane that has dropped back to a shell is never sent anything. The
+same session is the way in by hand: `ip -4 addr`, `iw dev wlan0 link`, a
+reboot.
+
+### LAN cable: the data path
+
+The cable is there for speed and for a clean measurement. The CSI comes at
+≈180 kB/s (the 0.02 s stimulus, ≈42 Hz); over the cable it streams over ssh
+while it is being captured, so the web shows a capture as it grows, the
+Realtime tab judges the board's stream every 5 s, and the board runner's
+segments are pulled as they close. The same transfer over the board's WiFi
+would put its own packets on the link being measured (its TCP ACKs become
+stimulus), which is why the WiFi path only fetches a capture once the driver is
+off. The cable is optional: without it captures still work over WiFi, but there
+is no live view and no Realtime stream.
+
+1. **Find this machine's wired interface.** Plug the cable in and look for the
+   interface that comes `UP`; put it in `rig.env` as `WIRED_IFACE`:
+   ```bash
+   ip -br link             # e.g. enp1s0, eth0, or enx… for a USB adapter
+   ```
+2. **Give both ends a static address** on a subnet of their own. Keep it off
+   the AP's WiFi subnet: when the cable and the board's wlan0 share a subnet,
+   the board can answer this machine over WiFi, and the cable looks dead. On
+   this machine (or as a manual IPv4 profile in NetworkManager):
+   ```bash
+   sudo ip addr add <LAPTOP_IP>/24 dev <WIRED_IFACE>
+   ```
+   On the board, from the serial console, through connman so that it survives a
+   reboot (ours was set to 192.168.50.80/24 this way; `ip -4 addr show eth0`
+   shows what it has):
+   ```sh
+   connmanctl services | grep -i ethernet          # ethernet_<mac>_cable
+   connmanctl config ethernet_<mac>_cable --ipv4 manual <BOARD_IP> 255.255.255.0
+   ```
+   Put the board's address in `rig.env` as `BOARD`.
+3. **ssh without a password.** The scripts run `ssh root@$BOARD` in batch
+   mode. Add this machine's public key to the board's root account once
+   (`~/.ssh/authorized_keys`, from the serial console), then check
+   `ssh root@<BOARD_IP> true`.
+4. **Check.** `ip route get <BOARD_IP>` must show `dev <WIRED_IFACE>`, and a
+   short capture must log `LINK  wired board <BOARD_IP> via <WIRED_IFACE>`:
+   ```bash
+   scripts/capture_mtk_hourly.sh --duration 60; tail captures/mtk_capture.log
+   ```
+
+A capture never streams over anything but `WIRED_IFACE`: if the route to
+`BOARD` leaves by another interface it takes the WiFi path, or aborts when that
+is not set up either (`REQUIRE_WIRED=0` overrides this, for diagnostics only).
+
+### WiFi only: no cable
+
+With `WIFI_SSID` and the board's wlan0 address (`BOARD_WIFI`, or the one a
+wired capture records in `captures/.board_wlan0`), a capture runs without the
+cable. This machine must be on the same AP. The board records the capture to
+its own `/tmp` while nothing crosses the measured link, and the file is fetched
+once the driver is off. If the board's address has changed, the script finds it
+again by its wlan0 MAC (known after one wired capture). The board joins the AP
+through its own network settings; every capture checks that wlan0 is on
+`WIFI_SSID` with an address, and re-joins it if not.
+
+### Capturing
+
+The CSI is measured on the board's wlan0 from `/proc/net/wlan/csi_data`, with
+the board pinging its gateway every 0.02 s as the stimulus (≈42 Hz of CSI). The
+capture script installs the board side itself (`/var/csi/csi_stream.sh`, kept
+in sync by checksum). Captures are saved on this machine in `captures/`
+(`CAPTURE_DIR`) as `<stamp>.bin`, with `<stamp>_frames.tar` (1 JPEG/s, when
+`WEBCAM_DEV` is set), `<stamp>_meta.json` (the condition and GT given in the
+web) and `<stamp>_cv.json` (person detections, when labelling is on). They are
+the only copy: nothing is uploaded, and nothing is pruned unless `RETAIN_DAYS`
+is set. The web lists them as they appear. Its capture controls run the same
+script ([`docs/capture_tab.md`](docs/capture_tab.md)), and so does cron
+(`scripts/capture_mtk_hourly.sh --mode 10min --show-cron | crontab -`).
+
+### The always-on run on the board
+
+`backend/stream_run.py` runs the final model on the board itself: it keeps the
+board's CSI stream open, judges the last 61 s every 5 s and appends one line
+per judgment to `<out>/judgments.jsonl`; `scripts/stream_pull.py` on this
+machine pulls the closed stream segments (kept as hourly capture files) and the
+judgments over the cable. The board's own Python 3 and numpy run it; only
+`backend/` is copied over. The board's stream has one reader, so stop the web's
+Realtime stream first (**Stop** on the Realtime tab, or `REALTIME_AUTOSTART=0`).
+
+```bash
+# from the repository root, with the cable set up in rig.env
+scripts/capture_mtk_hourly.sh --duration 10      # once: installs /var/csi/csi_stream.sh on the board
+tar --exclude=__pycache__ --exclude=backend/e2e_deploy -cf - backend \
+  | ssh root@<BOARD_IP> 'mkdir -p /var/csi/run && tar -C /var/csi/run -xf -'
+ssh root@<BOARD_IP> 'cd /var/csi/run && OPENBLAS_NUM_THREADS=1 setsid nohup python3 -m backend.stream_run \
+  --out /var/csi/stream --fold scnC --install 5 > /var/csi/stream.log 2>&1 < /dev/null &'
+.venv/bin/python scripts/stream_pull.py --dest captures/stream
+```
+
+`--install 5` takes the first five complete minutes as the room's empty
+reference (the room must be empty then) and saves it to
+`/var/csi/stream/reference.npz`; a later run reuses it with `--ref
+/var/csi/stream/reference.npz`. `stream_pull.py` defaults to `root@$BOARD` and
+to that `--out`. The E2E runner (`backend.stream_run_e2e`) needs
+`backend/e2e_deploy` copied as well.
 
 ### Scripts
 
 | Script | What |
 |---|---|
-| `capture_mtk_hourly.sh` | One capture from the board: preflight (link, serial wake, ssh, WiFi guard), deploy the board script, webcam frames, CSI streamed over ssh, live copy and upload to `lg`, labelling. `--duration SECS`; `--mode hourly\|30min\|10min\|calib` with `--show-cron` prints a crontab stanza. Header comments and `--help` hold the details |
+| `capture_mtk_hourly.sh` | One capture from the board into `captures/`: preflight (cable or WiFi, serial wake, ssh, WiFi guard), deploy the board script, webcam frames, CSI streamed over ssh (or recorded on the board and fetched), optional labelling. `--duration SECS`; `--mode hourly\|30min\|10min\|calib` with `--show-cron` prints a crontab stanza. Header comments and `--help` hold the details |
+| `rig_env.sh` | Sourced by the shell scripts: reads `rig.env` (see [Connecting the board](#connecting-the-board)) |
 | `webcam_capture.sh` | One JPEG per second from the webcam, beside a capture |
-| `csi_live_ship.sh` | Live copy of a growing capture to `lg` |
-| `sync_captures.sh` | Upload and label captures recorded while `lg` was unreachable (**Sync now** in the capture details) |
 | `capture_continuous.sh` | Back-to-back capture supervisor; not in use |
-| `csi-web.service`, `csi-web-tunnel.service` | systemd user units on the capture laptop: the web app on `:8002`, and the reverse tunnel that lets a server on `lg` drive it |
+| `csi-web.service` | systemd user unit for the web app on the capture laptop (`:8002`); a template, installed with the checkout's path filled in |
 | `stream_pull.py` | Laptop side of the board's always-on run (`backend.stream_run`): pulls the segments and `judgments.jsonl` |
-| `webcam_stream.sh`, `mjpeg_detect_relay.py` | Live webcam view on `lg` through an ssh tunnel; the relay draws YOLO person boxes |
-| `label_frames.sh`, `cv_presence.py` | YOLO person detections for a capture's frames → `<stamp>_cv.json` (runs on `lg`, which has the GPU) |
+| `webcam_stream.sh`, `mjpeg_detect_relay.py` | Live webcam view on this machine's loopback (`:8001`); the relay draws YOLO person boxes |
+| `label_frames.sh`, `cv_presence.py` | YOLO person detections for a capture's frames → `<stamp>_cv.json`, on this machine (`CV_WEIGHTS`) |
 | `gt_tables.py`, `build_ground_truth.py` | Build `data/gt_tables.csv` and `data/ground_truth.csv` |
 | `set_meta.py`, `build_dataset_tree.py` | Set fields on capture sidecars; present the captures as a symlinked Room / Configuration / Scenario tree |
 | `verify_deck_model.py`, `bench_deck_board.py` | The final model against the deck's numbers from the raw captures; its timing on the board |
@@ -577,8 +729,8 @@ same row and the axis is one-sided, `0 … fs/2`. The complex ratio keeps both
 halves: the axis runs `-fs/2 … +fs/2` with zero in the middle, and the sign is
 real geometry rather than an artefact — both chains share an oscillator, so
 the carrier frequency offset divides out of a ratio. It also never unwraps
-anything, which the phase panel cannot avoid: measured on
-`lg/20260825_185637.bin`, 0.027% of subcarrier-transitions step past 0.9π, and
+anything, which the phase panel cannot avoid: measured on an August Intel
+capture (`20260825_185637.bin`), 0.027% of subcarrier-transitions step past 0.9π, and
 each one the unwrapper misreads offsets that subcarrier by 2π for the rest of
 the capture — the full-height bars at 29 s, 92 s and 390 s are those events.
 
@@ -600,15 +752,17 @@ traversing the wave, and the Bessel expansion of that puts matched pairs at
 
 Doppler shift is `f_d = 2v/λ`, so at 5 GHz a 1 m/s hand movement sits near
 **33 Hz** — above the Nyquist of every capture here. Frame rate is the limit
-(the dataset's captures since 2026-10, at a ping every 0.02 s, run at about
-42 Hz: ±21 Hz):
+(the dataset's MediaTek captures, at a ping every 0.02 s, run at about 42 Hz:
+±21 Hz; PRF is the median frame rate):
 
 | capture | frames | PRF | worst gap | Nyquist |
 |---|---|---|---|---|
-| `20260822_070002.bin` | 60,796 | 17.9 Hz | 116 ms | ±8.9 Hz |
+| `20261013_030739.bin` (one minute) | 2,600 | 41.7 Hz | 47 ms | ±20.8 Hz |
+| `20261023_132301.bin` (Day 1, 2 h 37 min) | 395,782 | 41.7 Hz | 86 ms | ±20.8 Hz |
 
 So this is a respiration-and-presence instrument, not a gesture one. Measured
-across six slices each: `20260821_170002.bin` (evening) carries a 0.08–0.28 Hz
+in August 2026 on the Intel AX200 captures this panel was first built against
+(this branch reads MediaTek captures only), across six slices each: `20260821_170002.bin` (evening) carries a 0.08–0.28 Hz
 line at 2.4–4.2× contrast; `20260822_070002.bin` (07:00 the next morning) is
 flat at 1.05–1.23×. Occupied versus empty is legible. A flat panel is a real
 reading, not a broken one.
@@ -619,8 +773,9 @@ zoom the frequency axis is how you actually read these.
 
 ### Windows and gaps
 
-The window is set in *seconds*, not frames, because frame rate varies from 5 to
-44 Hz across captures — a fixed frame count would mean a different physical
+The window is set in *seconds*, not frames, because frame rate varies across
+captures (18–45 Hz over the dataset's 1,277 MediaTek captures, 40–44 Hz for
+nine in ten; 5–18 Hz on the August Intel ones) — a fixed frame count would mean a different physical
 window per file. Longer window, finer frequency resolution, fewer columns.
 
 Frames are resampled onto a uniform grid first, at the capture's median rate.
@@ -629,11 +784,11 @@ blanked once more than `max_gap_fraction` (default 50%) of its window was
 invented.
 
 Bridging *every* gap unconditionally is the tempting simplification and is
-wrong. The August captures this was built against held six holes over 10
+wrong. The August Intel captures this was built against held six holes over 10
 seconds, one of 22.9 s, and interpolating those produces a perfectly flat
 stretch — and flat reads as "no motion", not "no data", which on a presence
 panel is the one lie that matters. Blanking on *any* gap is equally wrong in
-the other direction: on an overnight capture with 130 gaps, 66% of them under
+the other direction: on an overnight August capture with 130 gaps, 66% of them under
 a second (35 s in total), it blanked **32.3%** of columns against 6.3% real
 dead time. The proportional rule leaves **3.8%** blank, and the 22.9 s hole
 still shows as a hole.
@@ -695,9 +850,8 @@ both together:
 
 - **Subcarrier axis.** Structural nulls — pilots, the DC/guard band — are
   filled by interpolation across neighbouring subcarriers within a frame.
-  This is `backend.batch.decode_frames`'/`backend.mtk.decode_frames`'
-  `interpolate` parameter; see their docstrings for the null-run and
-  MAX_NULL_RUN details.
+  This is `backend.mtk.decode_frames`' `interpolate` parameter; see its
+  docstring for the null-run and MAX_NULL_RUN details.
 - **Time axis.** A display column with no decoded frame in it — a gap
   between samples, not a real capture dropout — is filled by linear
   interpolation between the two frames bracketing it, weighted by how far

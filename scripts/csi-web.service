@@ -1,9 +1,12 @@
 # The web app on the capture laptop, for the operator at the board: the capture
-# controls in its toolbar start and stop captures without a shell, offline or
-# not, and its Realtime tab judges the board's stream (docs/capture_tab.md).
+# controls in its toolbar start and stop captures without a shell, and its
+# Realtime tab judges the board's stream (docs/capture_tab.md). The rig comes
+# from rig.env in the checkout (README "Connecting the board").
+#
+# Install from the repository root; @REPO@ becomes the checkout's path:
 #
 #   mkdir -p ~/.config/systemd/user
-#   cp scripts/csi-web.service ~/.config/systemd/user/
+#   sed "s|@REPO@|$PWD|g" scripts/csi-web.service > ~/.config/systemd/user/csi-web.service
 #   systemctl --user daemon-reload
 #   systemctl --user enable --now csi-web
 #   loginctl enable-linger $USER        # keep it up without a login session
@@ -11,8 +14,6 @@
 # Then open http://localhost:8002. Logs: journalctl --user -u csi-web -f.
 # Redeploy after a pull: npm --prefix frontend run build && systemctl --user restart csi-web
 #
-# Serves the checkout named in WorkingDirectory (a worktree of the branch to
-# serve, built with npm), with the shared venv's uvicorn.
 # Bound to localhost only: the operator is at this laptop, and nothing else
 # should be able to start a capture.
 [Unit]
@@ -21,11 +22,11 @@ After=network.target
 
 [Service]
 Type=simple
-WorkingDirectory=/home/cyphy/feitcsi_parser-serve
-ExecStart=/home/cyphy/feitcsi_parser/.venv/bin/uvicorn backend.app:app --host 127.0.0.1 --port 8002
+WorkingDirectory=@REPO@
+ExecStart=@REPO@/.venv/bin/uvicorn backend.app:app --host 127.0.0.1 --port 8002
 Restart=on-failure
 RestartSec=3
-# The capture script finds node/ssh/tmux on this PATH; a user service gets a bare one.
+# The capture script finds ssh/tmux/ffmpeg on this PATH; a user service gets a bare one.
 Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 [Install]

@@ -6,11 +6,11 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { fetchCaptures, fetchCaptureStatus, startCapture, stopCapture, syncCaptures, type CaptureFile, type CapturePreflight, type CaptureRun, type CaptureStatus } from "./api";
+import { fetchCaptures, fetchCaptureStatus, startCapture, stopCapture, type CaptureFile, type CapturePreflight, type CaptureRun, type CaptureStatus } from "./api";
 import { createCaptureFollower } from "./followcapture";
 
 // The capture controls live in the toolbar, next to MIMO, always visible
-// (user, 2026-10-12: not a tab). <CaptureBar /> is that compact row;
+// (not a tab, since 2026-10-12). <CaptureBar /> is that compact row;
 // <CaptureDetails /> is the panel it unfolds under the header, with the
 // scenario fields, the per-capture table and the script's log. One provider
 // polls the server once a second for both.
@@ -25,7 +25,7 @@ const STATE_LABEL: Record<string, string> = {
   starting: "starting: preflight, reaching the board",
   waking: "waking the board over the serial console",
   running: "capturing",
-  finishing: "finishing: archive, upload, labelling",
+  finishing: "finishing: fetch, archive, labelling",
   between: "waiting before the next capture",
   stopping: "stopping",
 };
@@ -48,7 +48,6 @@ interface Form {
   room: string;
   scenario: string;
   note: string;
-  upload: boolean;
   label: boolean;
   presence: "" | "occupied" | "empty";
 }
@@ -63,7 +62,6 @@ interface CaptureCtx {
   setForm: (patch: Partial<Form>) => void;
   begin: (count: number) => Promise<void>;
   stop: () => Promise<void>;
-  sync: () => Promise<void>;
   open: boolean;
   setOpen: (v: boolean) => void;
 }
@@ -83,7 +81,7 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
   const [pending, setPending] = useState(false);
   const [open, setOpen] = useState(false);
   const [form, setFormState] = useState<Form>({
-    duration: 60, delay: 10, count: 1, gap: 0, room: "", scenario: "", note: "", upload: true, label: true, presence: "",
+    duration: 60, delay: 10, count: 1, gap: 0, room: "", scenario: "", note: "", label: false, presence: "",
   });
   const setForm = useCallback((patch: Partial<Form>) => setFormState((f) => ({ ...f, ...patch })), []);
 
@@ -115,7 +113,6 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
         room: form.room.trim() || undefined,
         scenario: form.scenario.trim() || undefined,
         note: form.note.trim() || undefined,
-        upload: form.upload,
         label: form.label,
         presence: form.presence || undefined,
       });
@@ -141,17 +138,8 @@ export function CaptureProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const sync = useCallback(async () => {
-    setActionError(null);
-    try {
-      setStatus(await syncCaptures());
-    } catch (e) {
-      setActionError(e instanceof Error ? e.message : String(e));
-    }
-  }, []);
-
   const value: CaptureCtx = {
-    status, fetchError, actionError, pending, busy: status?.busy ?? false, form, setForm, begin, stop, sync, open, setOpen,
+    status, fetchError, actionError, pending, busy: status?.busy ?? false, form, setForm, begin, stop, open, setOpen,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
@@ -176,7 +164,7 @@ function boardText(pf: CapturePreflight): string {
   const via = pf.link ? ` · ${pf.link_detail ?? LINK_LABEL[pf.link]}` : "";
   if (pf.link === "none") return `no link${via}`;
   if (pf.board_reachable) return `board answers${via}`;
-  return pf.link === "wifi" ? `board silent over WiFi${via}` : `board silent (serial wake on start)${via}`;
+  return pf.link === "wifi" ? `board silent over WiFi (serial wake on start)${via}` : `board silent (serial wake on start)${via}`;
 }
 
 /** While Live is on, keeps the view on the capture the controller is writing
@@ -224,10 +212,11 @@ export function CaptureBar() {
   else chip = <Badge variant="outline">idle</Badge>;
 
   const dots = pf ? (
-    <span className="flex items-center gap-1" title="board · webcam · lg · capture lock">
+    <span className="flex items-center gap-1" title="board · webcam · capture lock">
       {dot(pf.board_reachable, true, boardText(pf))}
-      {dot(pf.webcam_busy, false, pf.webcam_busy ? `webcam busy${pf.webcam_holder ? ` (${pf.webcam_holder})` : ""}` : "webcam free")}
-      {dot(pf.remote_reachable, true, pf.remote_reachable ? "lg reachable" : "lg offline: files wait locally")}
+      {dot(pf.webcam_busy, false, status?.webcam_dev
+        ? pf.webcam_busy ? `webcam busy${pf.webcam_holder ? ` (${pf.webcam_holder})` : ""}` : "webcam free"
+        : "no webcam configured (WEBCAM_DEV in rig.env): captures without frames")}
       {dot(pf.capture_lock_busy, false, pf.capture_lock_busy ? "a capture is running outside this page" : "capture lock free")}
     </span>
   ) : null;
@@ -289,7 +278,7 @@ export function CaptureBar() {
 
 /** The panel under the header: scenario fields, status, per-capture table, log. Shown when the bar's ▾ is open. */
 export function CaptureDetails() {
-  const { status, busy, form, setForm, fetchError, actionError, open, sync } = useCapture();
+  const { status, busy, form, setForm, fetchError, actionError, open } = useCapture();
   const logRef = useRef<HTMLPreElement>(null);
   useEffect(() => {
     const el = logRef.current;
@@ -330,11 +319,11 @@ export function CaptureDetails() {
           <CardHeader>
             <CardTitle>Capture settings</CardTitle>
             <CardDescription>
-              Each capture is one run of <code>capture_mtk_hourly.sh</code> on {status?.host ?? "the capture laptop"}
-              {status?.proxied_via ? <> (this page forwards to it)</> : null}: it reaches the board over the cable
-              (serial wake if it sleeps), streams the CSI into <code>captures/</code> at one ping every{" "}
-              {status?.ping_interval ?? 0.02} s (about 43 Hz), grabs webcam frames, then uploads and labels on lg
-              when it can reach it. Offline, the files stay on the laptop and the log says so.
+              Each capture is one run of <code>capture_mtk_hourly.sh</code> on {status?.host ?? "the capture laptop"}:
+              it reaches the board over the LAN cable when one is set up, else over WiFi (serial wake if it sleeps),
+              saves the CSI in <code>{status?.capture_dir ?? "captures/"}</code> at one ping every{" "}
+              {status?.ping_interval ?? 0.02} s (about 42 Hz) and grabs webcam frames beside it. The board, the
+              cable's interface, the AP and the webcam come from <code>rig.env</code>.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -366,40 +355,15 @@ export function CaptureDetails() {
             </p>
             <div className="flex flex-wrap items-center gap-4 text-sm">
               <label className="flex items-center gap-2">
-                <input type="checkbox" checked={form.upload} onChange={(e) => setForm({ upload: e.target.checked })} disabled={busy} />
-                upload to the collection host (lg)
-              </label>
-              <label className="flex items-center gap-2">
-                <input type="checkbox" checked={form.label} onChange={(e) => setForm({ label: e.target.checked })} disabled={busy || !form.upload} />
-                label frames on lg after each capture (adds time between captures)
+                <input type="checkbox" checked={form.label} onChange={(e) => setForm({ label: e.target.checked })}
+                  disabled={busy || !status?.webcam_dev} />
+                label frames with YOLO after each capture (needs CV_WEIGHTS; adds time between captures)
               </label>
             </div>
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span>
-                lg sync:{" "}
-                {status?.sync?.running
-                  ? "running…"
-                  : status?.sync?.last_result
-                    ? `${status.sync.last_result}${status.sync.last_at ? ` (${new Date(status.sync.last_at * 1000).toLocaleTimeString()})` : ""}`
-                    : "not run yet"}
-                {status?.sync?.pending != null && status.sync.pending > 0 && (
-                  <> · <b>{status.sync.pending} file{status.sync.pending === 1 ? "" : "s"} not on lg</b></>
-                )}
-              </span>
-              <Button size="sm" variant="outline" className="h-7" onClick={() => void sync()}
-                disabled={busy || status?.sync?.running === true || status?.preflight?.remote_reachable === false}
-                title="upload captures recorded while lg was unreachable, then label them on lg">
-                Sync now
-              </Button>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              Captures recorded while lg was away stay on the laptop; a sync runs by itself after each job and when
-              lg comes back, and can be started here.
-            </p>
             <p className="text-xs text-muted-foreground">
               Stop ends the current capture and the rest of the batch: every local process of the run is killed as
-              one group, the board's stream is killed and its driver disarmed, and the partial file is removed on the
-              laptop and from lg's <code>live/</code>. A capture that already finished is kept.
+              one group, the board's stream is killed and its driver disarmed, and the partial file is removed. A
+              capture that already finished is kept.
             </p>
           </CardContent>
         </Card>
@@ -433,7 +397,6 @@ export function CaptureDetails() {
             <div className="flex flex-wrap gap-2 text-sm">
               <span>board {pf?.board_reachable == null ? "…" : pf.board_reachable ? "answers" : "silent"}{pf?.link ? ` · ${LINK_LABEL[pf.link]}` : ""}</span>
               <span>· webcam {pf?.webcam_busy == null ? "…" : pf.webcam_busy ? `busy${pf.webcam_holder ? ` (${pf.webcam_holder})` : ""}` : "free"}</span>
-              <span>· lg {pf?.remote_reachable == null ? "…" : pf.remote_reachable ? "reachable" : "offline"}</span>
               <span>· lock {pf?.capture_lock_busy == null ? "…" : pf.capture_lock_busy ? "held elsewhere" : "free"}</span>
               {pf?.disk_free_mb != null && <span>· {(pf.disk_free_mb / 1000).toFixed(1)} GB free</span>}
             </div>
@@ -441,8 +404,8 @@ export function CaptureDetails() {
               {pf?.link_detail && <>Link: {pf.link_detail}{pf.board_address ? ` (board ${pf.board_address})` : ""}. </>}
               Over WiFi the board records the capture itself and the file is fetched when it ends, so nothing
               streams over the link being measured; there is no live view in that mode.
-              A silent board is woken over the serial console (about three minutes, cable only). A busy webcam means the
-              capture records CSI without frames. An offline lg means the files wait in <code>{status?.capture_dir}</code>.
+              A silent board is woken over the serial console (about three minutes; needs tio in the tmux session
+              TIO_SESSION). A busy or unset webcam means the capture records CSI without frames.
             </p>
             {status && status.runs.length > 0 && (
               <table className="w-full text-sm">

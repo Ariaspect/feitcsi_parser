@@ -5,12 +5,15 @@ evenly spaced in time inside a session.
 
 Writes data/gt_tables.csv (one row per capture in a table session; `train`
 marks the balanced pick). The web shows its `cond` beside the GT badge.
-Run on lg: python scripts/gt_tables.py data/gt_tables.csv"""
-import json, sys
+Needs the captures laid out by day, CAPTURES/<yyyymmdd>/<stem>.bin:
+  python scripts/gt_tables.py data/gt_tables.csv [CAPTURES]
+CAPTURES defaults to $CSI_CAPTURES, else captures/ (as in scripts/verify_deck_model.py)."""
+import json, os, sys
 from pathlib import Path
 import numpy as np, pandas as pd
 
-ROOT = Path("/home/lg_csi/lg_csi_captures")
+ROOT = Path(sys.argv[2] if len(sys.argv) > 2 else
+            os.environ.get("CSI_CAPTURES", Path(__file__).resolve().parent.parent / "captures"))
 R = lambda d, a, b: ("r", d, a, b)          # range of start times, inclusive
 L = lambda d, *ts: ("l", d, ts)             # explicit start times
 
@@ -53,8 +56,8 @@ SPEC = {
 }
 HUMAN = lambda c: c not in ("empty", "vacuum", "static fan", "rot fan")
 
-# Sessions the user tabled after the models were fitted: GT for the web and for tests, never in a
-# balanced pick, so adding one cannot change any earlier row's `train`. (spec, the user's note)
+# Sessions tabled after the models were fitted: GT for the web and for tests, never in a
+# balanced pick, so adding one cannot change any earlier row's `train`.
 LATER = {
  "env2": {
   "small move": [(R("1030", "17:13", "17:18"), ""), (R("1030", "17:27", "17:32"), ""),

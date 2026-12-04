@@ -9,7 +9,8 @@ pipeline, 2026-10-07, and keep its settings):
 * ``revisit_curve`` / ``swing_period``: the step's time median D(tau) at the lags ``REVISIT_LAGS`` on the grid thinned
   to ``REVISIT_HZ``; a rotating fan's head returns to the same angle every swing, so D dips at its period T, refined to
   one sample within ``PERIOD_REFINE`` (the ``sT``, ``plf_*``, ``swing_*``, ``u_g15v``, ``pk_w``, ``bs_w`` channels read T);
-* ``WINDOW_SECONDS``: a one-minute capture is one window, [0, 61) s from its first frame.
+* ``WINDOW_SECONDS``: a one-minute capture is one window, [0, 61) s from its first frame; ``HOP_SECONDS``: streaming
+  judges the last window every 5 s.
 
 numpy only (runs on the board).
 """
@@ -35,6 +36,8 @@ REVISIT_HZ = 10.0         # the revisit curve reads the grid thinned to about th
 PERIOD_REFINE = 1.0       # seconds; the swing period is refined within +-this of the revisit lag
 # A one-minute capture is one window, [0, 61) s from its first frame.
 WINDOW_SECONDS = 61.0
+# Streaming (the board, the Realtime tab, the deck's Day 1 and scenario rows) judges the last window every 5 s.
+HOP_SECONDS = 5.0
 
 
 def resample(r: np.ndarray, tt: np.ndarray) -> tuple[np.ndarray, np.ndarray, float]:

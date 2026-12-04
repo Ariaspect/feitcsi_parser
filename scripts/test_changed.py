@@ -39,8 +39,7 @@ TESTS = ROOT / "tests"
 FRONTEND = ROOT / "frontend"
 EVERYTHING = {"tests/conftest.py", "tests/parts.py", "pyproject.toml", "uv.lock"}
 FRONTEND_ALL = {"frontend/package.json", "frontend/package-lock.json", "frontend/vite.config.ts",
-                "frontend/vitest.config.ts", "frontend/tsconfig.json", "frontend/tsconfig.app.json",
-                "frontend/tsconfig.node.json"}
+                "frontend/tsconfig.json"}
 
 sys.path.insert(0, str(ROOT))
 from tests.parts import PART_OF, PARTS  # noqa: E402

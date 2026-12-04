@@ -586,7 +586,7 @@ def _room_json(room: dict | None) -> dict | None:
 @app.get("/api/tfm-phys")
 def tfm_phys_endpoint(
     path: str = Query(..., description="Path to capture file"),
-    window: int = Query(0, ge=0, description="Which 60 s window: a capture under 90 s has one, [0, 61) s; a longer one is cut into [60w, 60(w+1)) s"),
+    window: int = Query(0, ge=0, description="Which 61 s window: a capture under 90 s has one, [0, 61) s; a longer one has one a minute, [60w, 60w + 61) s"),
 ) -> dict:
     """The Physics tab: the final model's 13 channels (raw and calibrated) on one window and its verdict -- the net
     that never saw the capture's room, calibrated by the fold's reference (an environment room's label-free low-P5
@@ -660,8 +660,8 @@ def _scan_captures(root: Path, depth: int, seen: set[Path]) -> Iterator[_Found]:
     skipped rather than failing the whole listing.
 
     Everything is done relative to an open directory rather than by full path.
-    On lg the captures sit on a 9p mount of the Windows drive, reached through
-    two symlinks, where a lookup by path costs ~1.3 ms; one ``is_dir`` on every
+    On the lab server the dataset sat on a 9p mount of a Windows drive, reached
+    through two symlinks, where a lookup by path costs ~1.3 ms; one ``is_dir`` on every
     camera frame beside every capture made the listing take 9 s. ``scandir``
     reads the file types off the directory listing itself, and a stat or open
     against the directory's descriptor skips the path walk.
@@ -686,7 +686,7 @@ def _scan_dir(fd: int, path: Path, real: Path, depth: int,
         siblings = {e.name: e for e in entries}
         # A capture's own artifacts sit beside it in folders named after it
         # (``<stem>_cv_annotated`` holds the camera frames). They never hold a
-        # capture, and on lg there are over a thousand of them: opening and
+        # capture, and in the lab dataset there are over a thousand of them: opening and
         # listing each one was half of the 3.9 s the listing took.
         stems = [PurePath(n).stem + "_" for n in siblings
                  if PurePath(n).suffix in CAPTURE_SUFFIXES]
@@ -754,7 +754,7 @@ def _sidecar_json(found: _Found, suffix: str) -> dict | None:
     lookup.
 
     Parsed sidecars are kept in memory keyed by their size and mtime: a stat
-    costs a third of an open + read + close on lg's 9p mount, and sidecars
+    costs a third of an open + read + close on such a 9p mount, and sidecars
     rarely change, so a repeat listing re-reads only the ones that did.
     """
     name = f"{found.path.stem}{suffix}"
@@ -853,7 +853,7 @@ def _capture_conditions(found: _Found) -> dict:
         if meta.get(key) not in (None, ""):
             out[key] = meta[key]
     out.update(_recorded(found.path.stem, meta.get("scenario")))
-    # Binary ground truth for pickers: the user's GT table first, else the
+    # Binary ground truth for pickers: the GT table first, else the
     # operator's presence below. Absent when neither says.
     row = _gt_table().get(found.path.stem)
     if row and str(row.get("y")) in ("0", "1"):
@@ -941,8 +941,7 @@ class CaptureStart(BaseModel):
     room: str | None = None
     scenario: str | None = None
     note: str | None = None
-    upload: bool = True
-    label: bool = True
+    label: bool = False             # YOLO person detections for the frames after each capture (needs CV_WEIGHTS)
     # operator's ground truth for sessions without a webcam: "occupied" | "empty" | None
     presence: str | None = None
 
@@ -953,23 +952,11 @@ def capture_status() -> dict:
 
     ``state`` is idle / countdown / starting / waking / running / finishing / between / stopping. ``runs`` lists
     every capture of the current job with its stamp and outcome; ``log`` is the tail of ``mtk_capture.log`` plus
-    the lines this server added (prefixed ``web:``). ``preflight`` says whether the board answers a ping, whether
-    the webcam is held by another process, whether the collection host is reachable, and how much disk is free.
+    the lines this server added (prefixed ``web:``). ``preflight`` says which link a capture would use (cable, WiFi,
+    none -- from rig.env), whether the board answers a ping, whether the webcam is held by another process, and how
+    much disk is free.
     """
-    if capture_control.PROXY_URL:
-        return _capture_forward("GET", "/api/capture/status")
     return capture_control.manager().status()
-
-
-def _capture_forward(method: str, path: str, body: dict | None = None, timeout: float = 8.0) -> dict:
-    """Proxy mode: this server is not the capture laptop; hand the request to the one that is."""
-    try:
-        code, data = capture_control.proxy(method, path, body, timeout=timeout)
-    except capture_control.ProxyUnavailable as exc:
-        raise HTTPException(503, str(exc))
-    if code >= 400:
-        raise HTTPException(code, data.get("detail", data) if isinstance(data, dict) else data)
-    return data
 
 
 @app.post("/api/capture/start")
@@ -980,8 +967,6 @@ def capture_start(body: CaptureStart) -> dict:
     between. 400 when a value is out of range, 409 when a job is already running here or a capture is running
     elsewhere (cron, a shell) -- the script's lock file says so.
     """
-    if capture_control.PROXY_URL:
-        return _capture_forward("POST", "/api/capture/start", body.model_dump())
     m = capture_control.manager()
     try:
         m.start(**body.model_dump())
@@ -997,42 +982,25 @@ def capture_stop() -> dict:
     """Stop the current capture and the rest of the job.
 
     Kills the whole local process group of the run, disarms the board (the stream there outlives its ssh), and
-    removes the partial ``.bin`` locally and from the collection host's ``live/``. Returns the status afterwards.
+    removes the partial ``.bin`` and frames. Returns the status afterwards.
     """
-    if capture_control.PROXY_URL:
-        return _capture_forward("POST", "/api/capture/stop", timeout=70.0)
     m = capture_control.manager()
     m.stop()
-    return m.status()
-
-
-@app.post("/api/capture/sync")
-def capture_sync() -> dict:
-    """Push captures recorded while lg was unreachable (scripts/sync_captures.sh) and label them; runs in the background.
-
-    The capture script uploads as it goes and only warns when lg is away, so an offline session leaves files on the
-    laptop that lg never lists. 409 when a sync is already running. Proxied like the other capture calls.
-    """
-    if capture_control.PROXY_URL:
-        return _capture_forward("POST", "/api/capture/sync")
-    m = capture_control.manager()
-    if not m.start_sync():
-        raise HTTPException(409, "a sync is already running, or no collection host is configured")
     return m.status()
 
 
 # ---------------------------------------------------------------------- realtime
 @app.on_event("startup")
 def _start_realtime() -> None:
-    """The Realtime tab's channel runs all the time on the server that reaches the board (``REALTIME_AUTOSTART=0``
-    turns that off). A proxy-mode server has no board: it forwards the tab's calls like the capture calls."""
-    if not capture_control.PROXY_URL and os.environ.get("REALTIME_AUTOSTART", "1") != "0":
+    """The Realtime tab's channel runs all the time (``REALTIME_AUTOSTART=0`` turns that off). With no wired path in
+    rig.env it only waits: nothing reaches out to a board that is not configured."""
+    if os.environ.get("REALTIME_AUTOSTART", "1") != "0":
         realtime.monitor().start()
 
 
 @app.on_event("shutdown")
 def _stop_realtime() -> None:
-    if not capture_control.PROXY_URL and realtime._monitor is not None:
+    if realtime._monitor is not None:
         realtime._monitor.stop()
 
 
@@ -1041,16 +1009,12 @@ def realtime_status(window_s: float = Query(900.0, ge=10.0, le=realtime.realtime
                     psince: float = 0.0) -> dict:
     """The Realtime stream's state and sampling rate, and the final model's judgments every 5 s since ``psince`` (epoch s;
     at most the last ``window_s``) in ``presence``. See ``backend/realtime.py``, ``backend/realtime_presence.py``."""
-    if capture_control.PROXY_URL:
-        return _capture_forward("GET", f"/api/realtime/status?window_s={window_s}&psince={psince}")
     return realtime.monitor().status(window_s=window_s, psince=psince)
 
 
 @app.post("/api/realtime/install")
 def realtime_install() -> dict:
     """Take a new install reference for the 13F judgments from the next five complete minutes (room empty)."""
-    if capture_control.PROXY_URL:
-        return _capture_forward("POST", "/api/realtime/install")
     m = realtime.monitor()
     m.presence.start_install()
     return m.status(window_s=10.0)
@@ -1059,8 +1023,6 @@ def realtime_install() -> dict:
 @app.post("/api/realtime/install/cancel")
 def realtime_install_cancel() -> dict:
     """Stop collecting a new install reference (the one in force, if any, stays)."""
-    if capture_control.PROXY_URL:
-        return _capture_forward("POST", "/api/realtime/install/cancel")
     m = realtime.monitor()
     m.presence.cancel_install()
     return m.status(window_s=10.0)
@@ -1069,8 +1031,6 @@ def realtime_install_cancel() -> dict:
 @app.post("/api/realtime/start")
 def realtime_start() -> dict:
     """Start the stream (it starts with the server; this undoes a stop)."""
-    if capture_control.PROXY_URL:
-        return _capture_forward("POST", "/api/realtime/start")
     m = realtime.monitor()
     m.start()
     return m.status(window_s=10.0)
@@ -1079,8 +1039,6 @@ def realtime_start() -> dict:
 @app.post("/api/realtime/stop")
 def realtime_stop() -> dict:
     """Stop the stream and end it on the board (frees the board, stops the stimulus)."""
-    if capture_control.PROXY_URL:
-        return _capture_forward("POST", "/api/realtime/stop", timeout=30.0)
     m = realtime.monitor()
     m.stop()
     return m.status(window_s=10.0)
@@ -1104,7 +1062,7 @@ def _json_num(v: object) -> float | int | None:
 def _item_truth(p: Path, t0: float, t1: float) -> dict:
     """Ground truth for one compare item, with where each part comes from.
 
-    ``gt`` ("person" / "empty"): the user's GT table (data/gt_tables.csv)
+    ``gt`` ("person" / "empty"): the GT table (data/gt_tables.csv)
     first, else the operator's presence in the ``_meta.json`` sidecar; absent
     when neither says. ``condition``: what the capture was taken of (the GT
     table's words, else the scenario typed at capture). ``camera``: the

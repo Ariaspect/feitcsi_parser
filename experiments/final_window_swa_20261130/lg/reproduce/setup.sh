@@ -13,18 +13,20 @@
 # WORK must be a new or empty folder, or one this script made before (it then replaces WORK/ml_lab and WORK/tmp).
 # 2026-12-01 on lg (a fresh copy of this branch, every open logged): run.sh read nothing outside WORK and the checkout but
 # FEAT (7 files), CAP (76) and LINKS (6), wrote nothing outside WORK, and compare.py found every P and both weight files equal.
-# Inputs not in git (defaults = where they are on lg; relative paths are taken from the current folder):
+# Inputs not in git (arguments; relative paths are taken from the current folder):
 #   FEAT     v2/feat/{caps,scnA,scnB,scnC,refB}.npz (lg/scripts/cy_v2_extract.py) and {scnD,refD}.npz
 #            (laptop/extract/v2_extract_d.py), 129 MB; see DELIVERABLES.md section 5 on rebuilding them
 #   CAP      the raw captures (captures/<date>/<stem>.bin + _meta.json; the dataset delivered with the branch)
-#   LABDATA  the 30 s model's large inputs in LINKS below (under /home/lg_csi/ml_lab/data, 1.1 GB): its 30-s feature caches
-#            and the 11-23 streams it cuts the demo and Day 2 pieces from. SKIP30=1: not needed, run.sh then retrains the
-#            60 s model only
-# A missing input stops the script. Usage: [SKIP30=1] setup.sh WORK [FEAT] [CAP] [LABDATA]
+#   LABDATA  the 30 s model's large inputs in LINKS below (lg's ml_lab/data, 1.1 GB): its 30-s feature caches and the
+#            11-23 streams it cuts the demo and Day 2 pieces from. SKIP30=1: not needed, run.sh then retrains the 60 s
+#            model only
+# A missing input stops the script. Usage: setup.sh WORK FEAT CAP LABDATA | SKIP30=1 setup.sh WORK FEAT CAP
 set -euo pipefail
 abs() { case "$1" in /*) echo "$1" ;; *) echo "$PWD/$1" ;; esac; }
 PKG=$(cd "$(dirname "$0")/../.." && pwd); E=$(dirname "$PKG"); REPO=$(dirname "$E")
-FEAT=$(abs "${2:-/home/lg_csi/ml_lab/v2/feat}"); CAP=$(abs "${3:-/home/lg_csi/lg_csi_captures}"); LABDATA=$(abs "${4:-/home/lg_csi/ml_lab/data}")
+usage="usage: setup.sh WORK FEAT CAP LABDATA | SKIP30=1 setup.sh WORK FEAT CAP"
+[ $# -ge 3 ] && { [ -n "${SKIP30:-}" ] || [ $# -ge 4 ]; } || { echo "$usage" >&2; exit 2; }
+FEAT=$(abs "$2"); CAP=$(abs "$3"); LABDATA=$(abs "${4:-.}")
 LINKS=(cy_short_phys_std_30.pkl env2data13/lowp5_seq13pw.pkl            # 30 s feature caches, 9 MB and 61 MB
        demo1123/demo.bin demo1123/install.bin                             # the 11-23 demo stream and its install minutes
        scnD1123/cat_scn_stream_1795411939929.bin scnD1123/cat_scn_stream_1795413023149.bin)   # Day 2 streams

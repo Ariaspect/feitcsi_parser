@@ -15,7 +15,7 @@ place a condition is recorded. Three reasons it is not a move:
     a rebuildable view does not.
 
   * Reference selection finds empty captures by time proximity and the
-    collection host stores by day. Relocating files puts those two layouts out
+    dataset is stored by day. Relocating files puts those two layouts out
     of step for no gain.
 
 The tree deliberately lands OUTSIDE the API's capture roots. ``_walk_captures``
@@ -36,7 +36,7 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-DEFAULT_ROOTS = [REPO / "captures", Path("/home/lg_csi/lg_csi_captures")]
+DEFAULT_ROOTS = [REPO / "captures"]
 DEFAULT_TREE = REPO / "datasets"
 DEFAULT_AXES = ["room", "configuration", "scenario"]
 UNSET = "unspecified"

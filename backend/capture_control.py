@@ -1,23 +1,21 @@
-"""Start, stop and batch the one-minute captures from the web, so the operator at the wired laptop needs no shell.
+"""Start, stop and batch the one-minute captures from the web, so the operator at the laptop needs no shell.
 
 The capture itself is ``scripts/capture_mtk_hourly.sh``, unchanged: it wakes and arms the board over the cable and the
 serial console -- or, with no cable and this laptop on the board's AP, reaches it over WiFi and has it record on the
-board, fetched after the capture -- streams the CSI into ``captures/<stamp>.bin``, grabs webcam frames beside it, and ships both to the
-collection host when it can reach it. This module only *runs* that script and reads its log:
+board, fetched after the capture -- streams the CSI into ``captures/<stamp>.bin`` and grabs webcam frames beside it.
+The rig (board address, wired interface, AP, webcam) is ``backend.rig``'s: ``rig.env`` or the environment, the same
+values the script reads. This module only *runs* that script and reads its log:
 
 * one job at a time -- ``count`` captures of ``duration_s`` each, a ``delay_s`` countdown before the first (the
   operator has to leave the room) and ``gap_s`` between them;
 * each run in its own process group, so one signal stops every local process of a run at once (wrapper, webcam
-  grabber, live shipper, both ssh) -- the lesson of 2026-09-17, when killing the wrapper alone left three running;
+  grabber, ssh) -- the lesson of 2026-09-17, when killing the wrapper alone left three running;
 * after a stop, the board is cleaned explicitly: the stream there outlives its ssh, so the PIDs holding
-  ``/var/csi/capture.lock`` are killed and the driver disarmed, and the partial ``.bin`` is removed locally and from
-  the collection host's ``live/`` directory;
-* ``RETAIN_DAYS=0`` for web-started runs: the script's default prunes local captures older than seven days, which is
-  only safe while every capture has been uploaded, and offline sessions are exactly when it has not.
+  ``/var/csi/capture.lock`` are killed and the driver disarmed, and the partial ``.bin`` is removed;
+* ``RETAIN_DAYS=0`` for web-started runs: the files in ``captures/`` are the only copy, and nothing is pruned.
 
-Where the files go is the script's business and is not changed here: ``captures/`` beside the shared checkout, then
-``lg:/home/lg_csi/lg_csi_captures/<day>/``. Everything the UI shows comes from the script's own log
-(``captures/mtk_capture.log``: START / WAKE / DONE / FAIL / SKIP / ABORT / UPLOAD / LABEL lines).
+The captures stay in ``captures/`` (``CAPTURE_DIR``), where the web lists them. Everything the UI shows comes from the
+script's own log (``captures/mtk_capture.log``: START / WAKE / LINK / DONE / FAIL / SKIP / ABORT / LABEL lines).
 """
 
 from __future__ import annotations
@@ -31,76 +29,38 @@ import socket
 import subprocess
 import threading
 import time
-import urllib.error
-import urllib.request
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-REPO = Path(__file__).resolve().parent.parent
+from . import rig
+
+REPO = rig.REPO
 DEFAULT_SCRIPT = REPO / "scripts" / "capture_mtk_hourly.sh"
-DEFAULT_SYNC_SCRIPT = REPO / "scripts" / "sync_captures.sh"
-# The script's own default; web-started runs write where cron and the operators' shells always have.
-SHARED_CAPTURE_DIR = Path("/home/cyphy/feitcsi_parser/captures")
-DEFAULT_BOARD = "192.168.50.80"
-DEFAULT_REMOTE = "lg"
-DEFAULT_REMOTE_DIR = "/home/lg_csi/lg_csi_captures"
-WEBCAM_DEV = "/dev/video2"
+DEFAULT_CAPTURE_DIR = REPO / "captures"       # the script's own default, and the directory the web lists
 LOCAL_LOCK = "/tmp/mtk-capture.lock"          # the script's flock; busy = a capture is running, ours or not
 FRAME_TMP = "/tmp/csi-frames"
-WIRED_IFACE = "enp1s0"
-WIFI_SSID = "ASUS_00_5G"                      # the board's AP; on it, the script captures over WiFi (spooled on the board)
 BOARD_WIFI_CACHE = ".board_wlan0"             # in the capture dir: "<ip> <mac>" of the board's wlan0, kept by wired runs
+# The rig keys handed to the script as this server read them (empty = off), so both act on the same values.
+RIG_KEYS = ("BOARD", "WIRED_IFACE", "WIFI_SSID", "BOARD_WIFI", "WEBCAM_DEV")
 BOARD_LOCK = "/var/csi/capture.lock"
 BOARD_IW = "/var/iwtools/iw-priv"
 
 LIMITS = {"duration_s": (10, 3300), "delay_s": (0, 3600), "count": (1, 200), "gap_s": (0, 3600)}
-# Stimulus ping interval on the board, FIXED (user, 2026-10-12: "약 43 Hz로 고정"). The board-side stream script's own
-# default is 0.05 s (~19 Hz of CSI); capture_mtk_hourly.sh passes 0.02 s (~42-44 Hz), the rate of every capture in the
+# Stimulus ping interval on the board, FIXED since 2026-10-12. The board-side stream script's own default is 0.05 s
+# (~19 Hz of CSI); capture_mtk_hourly.sh passes 0.02 s (~42 Hz, 40-44 Hz), the rate of every capture in the
 # dataset, and the final model was trained at that rate (it judges no window under 30 Hz). Not exposed on purpose.
 PING_INTERVAL = 0.02
 TEXT_MAX = 200
 LOG_TAIL = 80
 POLL_S = 0.5
 STOP_GRACE_S = 5.0
-# A run may legitimately outlive its duration by a lot: serial wake (~165 s), six ssh attempts, upload, labelling on
-# the collection host. Past this it is declared hung and killed.
+# A run may legitimately outlive its duration by a lot: serial wake (~165 s), six ssh attempts, the fetch of a WiFi
+# capture, labelling. Past this it is declared hung and killed.
 RUN_OVERHEAD_S = 900.0
 SSH_OPTS = ["-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", "LogLevel=ERROR"]
-# Proxy mode: a server that is NOT the capture laptop (the collection host, say) forwards /api/capture/* to the
-# laptop's own server, reached over a reverse ssh tunnel the laptop keeps open (scripts/csi-web-tunnel.service puts
-# the laptop's :8002 on lg's 127.0.0.1:18002). Set CAPTURE_PROXY_URL=http://127.0.0.1:18002 on that server.
-PROXY_URL = os.environ.get("CAPTURE_PROXY_URL", "").rstrip("/") or None
 HOST = socket.gethostname()
-
-
-class ProxyUnavailable(RuntimeError):
-    """The capture laptop's server did not answer through the tunnel."""
-
-
-def proxy(method: str, path: str, body: dict | None = None, timeout: float = 8.0) -> tuple[int, dict]:
-    """Forward one request to the capture laptop; returns (status code, JSON body)."""
-    assert PROXY_URL
-    data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(PROXY_URL + path, data=data, method=method,
-                                 headers={"Content-Type": "application/json"} if data is not None else {})
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            out = json.loads(resp.read() or b"{}")
-            code = resp.status
-    except urllib.error.HTTPError as exc:
-        try:
-            out = json.loads(exc.read() or b"{}")
-        except ValueError:
-            out = {"detail": str(exc)}
-        code = exc.code
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        raise ProxyUnavailable(f"capture laptop not reachable at {PROXY_URL} ({exc}); is the tunnel up?") from exc
-    if isinstance(out, dict):
-        out["proxied_via"] = PROXY_URL
-        out["proxy_host"] = HOST
-    return code, out
 
 
 @dataclass
@@ -112,8 +72,7 @@ class Job:
     room: str | None
     scenario: str | None
     note: str | None
-    upload: bool
-    label: bool
+    label: bool                     # person detections for the frames after each capture (scripts/label_frames.sh)
     presence: str | None            # operator's ground truth: "occupied" | "empty" | None (not stated)
     created_at: float
 
@@ -144,7 +103,6 @@ class Preflight:
     board_address: str | None = None
     webcam_busy: bool | None = None
     webcam_holder: str | None = None
-    remote_reachable: bool | None = None
     disk_free_mb: int | None = None
     capture_lock_busy: bool | None = None
     checking: bool = False
@@ -165,19 +123,16 @@ class CaptureManager:
     """One capture job at a time; everything observable through :meth:`status`."""
 
     def __init__(self, script: Path | str = DEFAULT_SCRIPT, capture_dir: Path | str | None = None,
-                 board: str | None = DEFAULT_BOARD, remote: str | None = DEFAULT_REMOTE,
-                 remote_dir: str = DEFAULT_REMOTE_DIR, webcam_dev: str = WEBCAM_DEV,
-                 local_lock: str = LOCAL_LOCK, frame_tmp: str = FRAME_TMP,
-                 sync_script: Path | str | None = DEFAULT_SYNC_SCRIPT) -> None:
+                 board: str | None = None, wired_iface: str | None = None, wifi_ssid: str | None = None,
+                 board_wifi: str | None = None, webcam_dev: str | None = None,
+                 local_lock: str = LOCAL_LOCK, frame_tmp: str = FRAME_TMP) -> None:
         self.script = Path(script)
-        self.sync_script = Path(sync_script) if sync_script else None
-        if capture_dir is None:
-            capture_dir = SHARED_CAPTURE_DIR if SHARED_CAPTURE_DIR.is_dir() else REPO / "captures"
-        self.capture_dir = Path(capture_dir)
-        self.board = board or None
-        self.remote = remote or None
-        self.remote_dir = remote_dir
-        self.webcam_dev = webcam_dev
+        self.capture_dir = Path(capture_dir or DEFAULT_CAPTURE_DIR)
+        self.board = board or None              # the board's eth0 address on the cable
+        self.wired_iface = wired_iface or None  # this laptop's interface on that cable
+        self.wifi_ssid = wifi_ssid or None      # the board's AP
+        self.board_wifi = board_wifi or None    # the board's wlan0 address (else the wired runs' record)
+        self.webcam_dev = webcam_dev or None
         self.local_lock = local_lock
         self.frame_tmp = Path(frame_tmp)
         self._lock = threading.RLock()
@@ -194,16 +149,11 @@ class CaptureManager:
         self.log: list[str] = []
         self.preflight = Preflight()
         self._preflight_thread: threading.Thread | None = None
-        # Catch-up upload of captures recorded while lg was unreachable (scripts/sync_captures.sh): run after every
-        # job that had upload on, on request, and once lg comes back after being away; the result is shown.
-        self.sync: dict[str, Any] = {"running": False, "last_at": None, "last_result": None, "pending": None, "error": None}
-        self._sync_thread: threading.Thread | None = None
-        self._remote_was_reachable: bool | None = None
 
     # ------------------------------------------------------------------ public
     def start(self, *, duration_s: int = 60, delay_s: int = 10, count: int = 1, gap_s: int = 0,
               room: str | None = None, scenario: str | None = None, note: str | None = None,
-              upload: bool = True, label: bool = True, presence: str | None = None) -> None:
+              label: bool = False, presence: str | None = None) -> None:
         values = {"duration_s": int(duration_s), "delay_s": int(delay_s), "count": int(count), "gap_s": int(gap_s)}
         for key, (lo, hi) in LIMITS.items():
             if not lo <= values[key] <= hi:
@@ -212,7 +162,7 @@ class CaptureManager:
         if presence not in (None, "occupied", "empty"):
             raise ValueError(f"presence must be 'occupied', 'empty' or unset, got {presence!r}")
         job = Job(**values, room=_clean_text(room, "room"), scenario=_clean_text(scenario, "scenario"),
-                  note=_clean_text(note, "note"), upload=bool(upload), label=bool(label), presence=presence,
+                  note=_clean_text(note, "note"), label=bool(label), presence=presence,
                   created_at=time.time())
         if not self.script.is_file():
             raise RuntimeError(f"capture script not found: {self.script}")
@@ -235,7 +185,7 @@ class CaptureManager:
                        f"stimulus every {PING_INTERVAL:g} s"
                        + (f", GT {job.presence}" if job.presence else "")
                        + (f", scenario '{job.scenario}'" if job.scenario else "")
-                       + ("" if job.upload else ", upload off") + ("" if job.label else ", labelling off"))
+                       + (", labelling frames" if job.label else ""))
             self._thread = threading.Thread(target=self._worker, args=(job,), name="capture-job", daemon=True)
             self._thread.start()
 
@@ -275,11 +225,12 @@ class CaptureManager:
                 "script": str(self.script),
                 "capture_dir": str(self.capture_dir),
                 "board": self.board,
-                "remote": self.remote,
+                "wired_iface": self.wired_iface,
+                "wifi_ssid": self.wifi_ssid,
+                "webcam_dev": self.webcam_dev,
                 "limits": LIMITS,
                 "ping_interval": PING_INTERVAL,
                 "host": HOST,
-                "sync": dict(self.sync),
             }
 
     # ------------------------------------------------------------------ worker
@@ -314,8 +265,6 @@ class CaptureManager:
                 self._proc = None
                 self.countdown_until = None
                 self._thread = None
-            if job.upload:
-                self.start_sync(reason="after the job")
 
     def _countdown(self, seconds: float, state: str) -> bool:
         deadline = time.time() + seconds
@@ -336,19 +285,13 @@ class CaptureManager:
         env = os.environ.copy()
         env.update({
             "CAPTURE_DIR": str(self.capture_dir),
-            "UPLOAD": "1" if job.upload else "0",
-            "LIVE": "1" if job.upload else "0",
+            "CAPTURE_LOCK": self.local_lock,
             "CV": "1" if job.label else "0",
-            # Upload + labelling in the background so the next capture of a batch need not wait ~30 s for them.
-            "POST_ASYNC": "1",
             "RETAIN_DAYS": "0",
             "PING_INTERVAL": f"{PING_INTERVAL:g}",
         })
-        if self.board:
-            env["BOARD"] = self.board
-        if self.remote:
-            env["REMOTE"] = self.remote
-            env["REMOTE_DIR"] = self.remote_dir
+        rig_values = (self.board, self.wired_iface, self.wifi_ssid, self.board_wifi, self.webcam_dev)
+        env.update({key: value or "" for key, value in zip(RIG_KEYS, rig_values)})
         self.capture_dir.mkdir(parents=True, exist_ok=True)
         log_path = self._script_log()
         self._log_offset = log_path.stat().st_size if log_path.exists() else 0
@@ -445,7 +388,7 @@ class CaptureManager:
         self._cleanup_after_stop(run)
 
     def _cleanup_after_stop(self, run: Run) -> None:
-        """The three things a local kill does not do: disarm the board, drop the partial file here and on lg."""
+        """What a local kill does not do: disarm the board, drop the partial files."""
         board = run.board or self.board
         if board:
             cmd = (f"pids=$(fuser {BOARD_LOCK} 2>/dev/null); [ -n \"$pids\" ] && kill $pids 2>/dev/null; "
@@ -469,9 +412,6 @@ class CaptureManager:
             if archive.exists():
                 archive.unlink()
                 removed.append(archive.name)
-            if self.remote:
-                out = self._ssh(self.remote, f"rm -f '{self.remote_dir}/live/{run.stamp}.bin' && echo removed", timeout=12)
-                removed.append(f"lg live copy: {out}")
             with self._lock:
                 self._note("partial capture removed: " + (", ".join(removed) if removed else "nothing to remove"))
 
@@ -520,7 +460,7 @@ class CaptureManager:
                 elif tag == "WAKE":
                     self.state = "waking"
                 elif tag == "LINK":
-                    # "LINK  wired board 192.168.50.80 via enp1s0" / "LINK  wifi board 192.168.50.23 via wlo1 (...)"
+                    # "LINK  wired board 192.0.2.10 via eth1" / "LINK  wifi board 192.0.2.23 via wlan0 (...)"
                     parts = body.split()
                     if len(parts) >= 4 and parts[1] in ("wired", "wifi") and parts[2] == "board":
                         run.link, run.board = parts[1], parts[3]
@@ -532,7 +472,7 @@ class CaptureManager:
                     run.summary = body
                     if tag == "DONE":
                         self.state = "finishing"
-                elif tag in ("UPLOAD", "ARCHIVE", "FRAMES") or tag.startswith("LABEL"):
+                elif tag in ("FETCH", "ARCHIVE", "FRAMES") or tag.startswith("LABEL"):
                     self.state = "finishing"
 
     def _note(self, text: str) -> None:
@@ -562,67 +502,8 @@ class CaptureManager:
         path = self.capture_dir / f"{stamp}_meta.json"
         path.write_text(json.dumps(meta, indent=1, ensure_ascii=False))
         run.sidecar = path.name
-        msg = f"sidecar {path.name} written"
-        if job.upload and self.remote:
-            day = stamp[:8]
-            try:
-                res = subprocess.run(["scp", *SSH_OPTS, "-o", "ConnectTimeout=5", "-q", str(path),
-                                      f"{self.remote}:{self.remote_dir}/{day}/"], capture_output=True, text=True, timeout=30)
-                msg += ", uploaded" if res.returncode == 0 else f", upload failed ({(res.stderr or '').strip()[:80] or res.returncode})"
-            except (subprocess.TimeoutExpired, OSError) as exc:
-                msg += f", upload failed ({exc})"
         with self._lock:
-            self._note(msg)
-
-    # ------------------------------------------------------------------ catch-up sync
-    def start_sync(self, reason: str = "requested") -> bool:
-        """Run scripts/sync_captures.sh in the background; False when one is already running or there is no script."""
-        if not self.sync_script or not self.sync_script.is_file() or not self.remote:
-            return False
-        with self._lock:
-            if self._sync_thread is not None and self._sync_thread.is_alive():
-                return False
-            self.sync.update({"running": True, "error": None})
-            self._note(f"sync to {self.remote} started ({reason})")
-            self._sync_thread = threading.Thread(target=self._run_sync, name="capture-sync", daemon=True)
-            self._sync_thread.start()
-        return True
-
-    def _sync_env(self) -> dict[str, str]:
-        env = os.environ.copy()
-        env.update({"CAPTURE_DIR": str(self.capture_dir), "REMOTE": self.remote or "", "REMOTE_DIR": self.remote_dir})
-        return env
-
-    def _run_sync(self) -> None:
-        try:
-            res = subprocess.run([str(self.sync_script)], capture_output=True, text=True, timeout=1800,
-                                 env=self._sync_env(), cwd=str(self.sync_script.parent.parent))
-            lines = [l for l in (res.stdout + res.stderr).splitlines() if l.strip()]
-            summary = lines[-1] if lines else f"rc={res.returncode}"
-            with self._lock:
-                self.sync.update({"running": False, "last_at": time.time(), "last_result": summary,
-                                  "error": None if res.returncode == 0 else summary})
-                for l in lines[-6:]:
-                    self._note(f"sync: {l}")
-        except (subprocess.TimeoutExpired, OSError) as exc:
-            with self._lock:
-                self.sync.update({"running": False, "last_at": time.time(), "last_result": f"failed: {exc}", "error": str(exc)})
-                self._note(f"sync failed: {exc}")
-        self._count_pending()
-
-    def _count_pending(self) -> None:
-        """How many local files lg still lacks (the script's --check), recorded in the status."""
-        if not self.sync_script or not self.sync_script.is_file() or not self.remote:
-            return
-        try:
-            res = subprocess.run([str(self.sync_script), "--check"], capture_output=True, text=True, timeout=120,
-                                 env=self._sync_env())
-            m = [l for l in res.stdout.splitlines() if l.startswith("pending ")]
-            with self._lock:
-                self.sync["pending"] = int(m[-1].split()[1]) if m and res.returncode == 0 else None
-        except (subprocess.TimeoutExpired, OSError, ValueError):
-            with self._lock:
-                self.sync["pending"] = None
+            self._note(f"sidecar {path.name} written")
 
     # ------------------------------------------------------------------ preflight
     def _lock_busy(self) -> bool:
@@ -648,31 +529,31 @@ class CaptureManager:
             self._preflight_thread = threading.Thread(target=self._check_preflight, name="capture-preflight", daemon=True)
             self._preflight_thread.start()
 
-    def _link(self) -> tuple[str | None, str | None, str | None]:
+    def _link(self) -> tuple[str, str, str | None]:
         """What the script would pick now: (link, why, board address) -- its transport rule, read the same way."""
-        if not self.board:
-            return None, None, None
-        try:
-            route = subprocess.run(["ip", "route", "get", self.board], capture_output=True, text=True, timeout=5).stdout.split()
-        except (subprocess.TimeoutExpired, OSError):
-            return None, None, None
-        dev = route[route.index("dev") + 1] if "dev" in route[:-1] else None
-        if dev == WIRED_IFACE:
-            return "wired", f"cable ({dev})", self.board
-        ssid = None
-        if dev:
+        if self.board and self.wired_iface:
+            dev = route_dev(self.board)
+            if dev == self.wired_iface:
+                return "wired", f"cable ({dev})", self.board
+            no_cable = f"no cable ({self.board} routes via {dev or 'nothing'}, not {self.wired_iface})"
+        elif self.wifi_ssid:
+            no_cable = "no wired path configured"
+        else:
+            return "none", "no board configured (rig.env: BOARD + WIRED_IFACE for the cable, WIFI_SSID for WiFi)", None
+        if not self.wifi_ssid:
+            return "none", f"{no_cable}, and no WIFI_SSID for a WiFi capture", None
+        addr = self.board_wifi
+        if not addr:
             try:
-                out = subprocess.run(["iw", "dev", dev, "link"], capture_output=True, text=True, timeout=5).stdout
-                ssid = next((ln.split("SSID:", 1)[1].strip() for ln in out.splitlines() if "SSID:" in ln), None)
-            except (subprocess.TimeoutExpired, OSError):
-                ssid = None
-        if ssid != WIFI_SSID:
-            return "none", f"no cable, and {dev or 'WiFi'} is on {ssid or 'no network'}, not {WIFI_SSID}", None
-        try:
-            addr = (self.capture_dir / BOARD_WIFI_CACHE).read_text().split()[0]
-        except (OSError, IndexError):
-            return "wifi", f"{WIFI_SSID} ({dev}); board address unknown until one wired capture", None
-        return "wifi", f"{WIFI_SSID} ({dev}); recorded on the board, fetched after", addr
+                addr = (self.capture_dir / BOARD_WIFI_CACHE).read_text().split()[0]
+            except (OSError, IndexError):
+                return "none", (f"{no_cable}; the board's WiFi address is unknown (set BOARD_WIFI, or one wired "
+                                "capture records it)"), None
+        dev = route_dev(addr)
+        ssid = wifi_ssid_of(dev) if dev else None
+        if ssid != self.wifi_ssid:
+            return "none", f"{no_cable}, and {dev or 'WiFi'} is on {ssid or 'no network'}, not {self.wifi_ssid}", None
+        return "wifi", f"{self.wifi_ssid} ({dev}); recorded on the board, fetched after", addr
 
     def _check_preflight(self) -> None:
         link, why, addr = self._link()
@@ -682,10 +563,10 @@ class CaptureManager:
                 board = subprocess.run(["ping", "-c", "1", "-W", "1", addr], capture_output=True, timeout=5).returncode == 0
             except (subprocess.TimeoutExpired, OSError):
                 board = False
-        elif link is not None:
+        elif link == "none":
             board = False
         busy = holder = None
-        if os.path.exists(self.webcam_dev):
+        if self.webcam_dev and os.path.exists(self.webcam_dev):
             try:
                 res = subprocess.run(["fuser", "-v", self.webcam_dev], capture_output=True, text=True, timeout=5)
                 busy = res.returncode == 0
@@ -694,13 +575,6 @@ class CaptureManager:
                     holder = tail[-1].split()[-1] if tail else None
             except (subprocess.TimeoutExpired, OSError):
                 busy = None
-        remote = None
-        if self.remote:
-            try:
-                remote = subprocess.run(["ssh", *SSH_OPTS, "-o", "ConnectTimeout=3", self.remote, "true"],
-                                        capture_output=True, timeout=8).returncode == 0
-            except (subprocess.TimeoutExpired, OSError):
-                remote = False
         try:
             free = int(shutil.disk_usage(self.capture_dir if self.capture_dir.exists() else self.capture_dir.parent).free // 1_000_000)
         except OSError:
@@ -708,13 +582,25 @@ class CaptureManager:
         with self._lock:
             self.preflight = Preflight(checked_at=time.time(), board_reachable=board, link=link, link_detail=why,
                                        board_address=addr, webcam_busy=busy, webcam_holder=holder,
-                                       remote_reachable=remote, disk_free_mb=free, capture_lock_busy=self._lock_busy(), checking=False)
-            came_back = remote is True and self._remote_was_reachable is not True
-            self._remote_was_reachable = remote
-            job_running = self._thread is not None and self._thread.is_alive()
-        if came_back and not job_running:
-            # lg reachable again (or for the first time since start): push whatever the offline hours left behind.
-            self.start_sync(reason="lg reachable again")
+                                       disk_free_mb=free, capture_lock_busy=self._lock_busy(), checking=False)
+
+
+def route_dev(address: str) -> str | None:
+    """The interface the kernel would send to ``address`` from (``ip route get``; nothing is sent)."""
+    try:
+        route = subprocess.run(["ip", "route", "get", address], capture_output=True, text=True, timeout=5).stdout.split()
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    return route[route.index("dev") + 1] if "dev" in route[:-1] else None
+
+
+def wifi_ssid_of(dev: str) -> str | None:
+    """The SSID this host's ``dev`` is associated with (``iw dev DEV link``), or None."""
+    try:
+        out = subprocess.run(["iw", "dev", dev, "link"], capture_output=True, text=True, timeout=5).stdout
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    return next((ln.split("SSID:", 1)[1].strip() for ln in out.splitlines() if "SSID:" in ln), None)
 
 
 # ---------------------------------------------------------------------- singleton
@@ -723,23 +609,19 @@ _manager_lock = threading.Lock()
 
 
 def manager() -> CaptureManager:
-    """The process-wide manager, configured from the environment on first use.
-
-    ``CAPTURE_SCRIPT``, ``CAPTURE_DIR``, ``CAPTURE_BOARD`` (empty disables the board step), ``CAPTURE_REMOTE`` (empty
-    disables the collection host), ``CAPTURE_REMOTE_DIR``, ``CAPTURE_LOCK`` (the script's flock file).
-    """
+    """The process-wide manager, configured on first use: the rig from ``backend.rig`` (``BOARD``, ``WIRED_IFACE``,
+    ``WIFI_SSID``, ``BOARD_WIFI``, ``WEBCAM_DEV``; rig.env or the environment, unset = that part off), and from the
+    environment ``CAPTURE_SCRIPT``, ``CAPTURE_DIR`` and ``CAPTURE_LOCK`` (the script's flock file)."""
     global _manager
     with _manager_lock:
         if _manager is None:
             env = os.environ
             _manager = CaptureManager(
                 script=env.get("CAPTURE_SCRIPT", str(DEFAULT_SCRIPT)),
-                capture_dir=env.get("CAPTURE_DIR") or None,
-                board=env.get("CAPTURE_BOARD", DEFAULT_BOARD) or None,
-                remote=env.get("CAPTURE_REMOTE", DEFAULT_REMOTE) or None,
-                remote_dir=env.get("CAPTURE_REMOTE_DIR", DEFAULT_REMOTE_DIR),
+                capture_dir=rig.get("CAPTURE_DIR"),
+                board=rig.get("BOARD"), wired_iface=rig.get("WIRED_IFACE"), wifi_ssid=rig.get("WIFI_SSID"),
+                board_wifi=rig.get("BOARD_WIFI"), webcam_dev=rig.get("WEBCAM_DEV"),
                 local_lock=env.get("CAPTURE_LOCK", LOCAL_LOCK),
-                sync_script=env.get("CAPTURE_SYNC_SCRIPT", str(DEFAULT_SYNC_SCRIPT)) or None,
             )
         return _manager
 

@@ -1,7 +1,5 @@
 # Product
 
-<!-- impeccable:product-schema 1 -->
-
 ## Platform
 
 web
@@ -46,10 +44,9 @@ shows is what the board decides.
   ~42 Hz of CSI at the 0.02 s stimulus, 80 MHz, the ratio of the AP's two
   transmit chains), with `_meta.json`, `_cv.json` and `_frames.tar`
   sidecars. No other capture format is read.
-- The capture laptop is wired to the board and serves the app on `:8002`
-  (`scripts/csi-web.service`); the collection host `lg` serves it on `:8000`
-  and forwards the capture and realtime calls to the laptop through a
-  reverse tunnel.
+- The capture laptop is connected to the board (LAN cable for the data,
+  serial console for waking it, WiFi as the fallback; `rig.env`), saves the
+  captures locally and serves the app on `:8002` (`scripts/csi-web.service`).
 - Captures directory is gitignored — files are large and environment-specific.
 - The operator may be watching a live capture grow or exploring a finished one.
 

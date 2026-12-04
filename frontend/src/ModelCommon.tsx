@@ -19,14 +19,14 @@ export function WindowNav({ windows, win, setWin }: { windows: [number, number][
 }
 
 /** PERSON / NO PERSON chip with P, and how it compares with the capture's label. */
-export function VerdictChip({ p, label, truth }: { p: number; label: number; truth: ModelTruth }) {
+export function VerdictChip({ p, label, threshold, truth }: { p: number; label: number; threshold: number; truth: ModelTruth }) {
   const gt = truth.human == null ? null : truth.human === "person" ? 1 : 0;
   return (
     <span className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
       <span
         className="rounded px-2 py-1 text-sm font-semibold text-white tabular-nums"
         style={{ background: label ? PERSON : NO_PERSON }}
-        title="P(person) > 0.5 → person"
+        title={`P(person) > ${threshold} → person`}
       >
         {label ? "PERSON" : "NO PERSON"} · P = {p.toFixed(3)}
       </span>

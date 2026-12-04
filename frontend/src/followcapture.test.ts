@@ -3,7 +3,7 @@ import type { CaptureFile } from "./api";
 import { createCaptureFollower, findCapture, MAX_TRIES, MIN_OPEN_BYTES, RETRY_MS, stampOfPath } from "./followcapture";
 
 const BIG = MIN_OPEN_BYTES * 4;
-const ROOT = "/home/lg_csi/feitcsi_parser/captures/lg_csi_captures";
+const ROOT = "/data/csi/captures";
 
 function file(path: string, size_bytes = BIG): CaptureFile {
   return { filename: path, path, size_bytes, mtime: 0 } as CaptureFile;

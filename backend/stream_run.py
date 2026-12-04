@@ -1,4 +1,4 @@
-"""Always-on capture + a judgment every 5 s, on the board (user 2026-11-17, full deployment test).
+"""Always-on capture + a judgment every 5 s, on the board (the full deployment test of 2026-11-17).
 
     python3 -m backend.stream_run --out /var/csi/stream [--fold scnC] (--install 5 | --ref REF.npz)
 
@@ -94,7 +94,7 @@ def main() -> int:
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--segs", type=Path, default=Path("/tmp/csi-stream"))
     ap.add_argument("--model", default=TP.MODEL, choices=[TP.MODEL])
-    ap.add_argument("--fold", default="scnC")
+    ap.add_argument("--fold", default="scnC", choices=list(TP.DECK["folds"]))
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--install", type=int, default=0)
     g.add_argument("--ref", type=Path)

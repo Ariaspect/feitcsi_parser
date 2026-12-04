@@ -6,9 +6,10 @@
  * stamp changes rather than whenever the view differs from it, so a capture
  * picked by hand stays on screen until the next one starts.
  *
- * It also finds a capture again when its file moves. On the collection host
- * one being written is at live/<stamp>.bin and goes to <day>/<stamp>.bin when
- * it ends, so the path being polled turns into a 404.
+ * It also finds a capture again when its file moves or turns up late: a
+ * capture copied into <day>/ after it ends, or one recorded over WiFi, which
+ * exists only once it is fetched from the board -- the path being polled turns
+ * into a 404 until the listing shows it.
  */
 
 import type { CaptureFile } from "./api";
@@ -19,8 +20,8 @@ import type { CaptureFile } from "./api";
  *  on opening, so a file that has barely begun would set both wrongly. */
 export const MIN_OPEN_BYTES = 256 * 1024;
 export const RETRY_MS = 2000;
-/** A file that never turns up (recording without upload, a capture that was
- *  cancelled and removed) stops being searched for after about two minutes. */
+/** A file that never turns up (a capture that was cancelled and removed)
+ *  stops being searched for after about two minutes. */
 export const MAX_TRIES = 60;
 
 /** The stamp of a capture's path, `.../20261030_143000.bin` -> `20261030_143000`.
@@ -30,8 +31,8 @@ export function stampOfPath(path: string): string | null {
   return m ? m[1] : null;
 }
 
-/** The copy of a capture to open. Mid-upload there can be two, the live copy
- *  and a partial one, and the longer is the one with more of it. */
+/** The copy of a capture to open. Mid-copy there can be two, the growing
+ *  file and a partial copy, and the longer is the one with more of it. */
 export function findCapture(list: CaptureFile[], stamp: string): CaptureFile | undefined {
   let best: CaptureFile | undefined;
   for (const c of list) {

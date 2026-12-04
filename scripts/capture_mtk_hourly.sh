@@ -1,19 +1,27 @@
 #!/usr/bin/env bash
 #
-# MediaTek CSI capture from the LG webOS board, streamed to this host.
+# MediaTek CSI capture from the LG webOS board, saved on this host in
+# captures/<stamp>.bin (with <stamp>_frames.tar when a webcam is set).
+#
+# The rig -- the board's address, this host's wired interface, the AP, the
+# webcam -- comes from the environment or from rig.env at the repository root
+# (see rig.env.example and README "Connecting the board"). Nothing is assumed:
+#
+#   LAN cable (BOARD + WIRED_IFACE)  CSI streams over the cable while it is
+#                                    captured; the fast path, and the only one
+#                                    with a live view.
+#   WiFi (WIFI_SSID + BOARD_WIFI)    no cable: the board records the capture
+#                                    itself and the file is fetched once the
+#                                    driver is off.
+#   serial console (TIO_SESSION)     no data; wakes a board that went to sleep.
 #
 # Cron modes, each pairing a capture length with the schedule it belongs to
-# (calib, 5 min every half hour, is the fourth; see --help):
-#
-#   0 * * * *    /home/cyphy/feitcsi_parser/scripts/capture_mtk_hourly.sh --mode hourly
-#   0,30 * * * * /home/cyphy/feitcsi_parser/scripts/capture_mtk_hourly.sh --mode 30min
-#   */10 * * * * /home/cyphy/feitcsi_parser/scripts/capture_mtk_hourly.sh --mode 10min
+# (calib, 5 min every half hour, is the fourth; see --help). Have the script
+# emit the stanza rather than writing it by hand:
+#   scripts/capture_mtk_hourly.sh --mode 10min --show-cron | crontab -
 #
 # The web's capture controls (docs/capture_tab.md) run this script with
 # --duration; the modes are for unattended runs from cron.
-#
-# Rather than writing those by hand, have the script emit the stanza:
-#   scripts/capture_mtk_hourly.sh --mode 10min --show-cron | crontab -
 #
 # By hand, with a short run to check the plumbing:
 #   scripts/capture_mtk_hourly.sh --duration 60
@@ -25,16 +33,22 @@
 #
 # Why ssh and not the serial console: 55 minutes of CSI is ~275 MB at ~83 kB/s.
 # A 115200-baud UART tops out near 11 kB/s, so serial is off by an order of
-# magnitude before base64 overhead. Serial stays the recovery channel: the
-# console runs in tio inside the shared tmux session "tio" (see "serial wake"
-# below).
+# magnitude before base64 overhead. Serial stays the recovery channel (see
+# "serial wake" below).
 
 set -uo pipefail
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
-BOARD=${BOARD:-192.168.50.80}
-CAPTURE_DIR=${CAPTURE_DIR:-/home/cyphy/feitcsi_parser/captures}
+REPO=$(cd "$(dirname "$0")/.." && pwd)
+
+# The rig (board address, interfaces, AP, webcam): rig.env, unless the
+# environment already says (scripts/rig_env.sh).
+. "$REPO/scripts/rig_env.sh"
+
+# The board's eth0 address on the cable; empty = no wired path.
+BOARD=${BOARD:-}
+CAPTURE_DIR=${CAPTURE_DIR:-$REPO/captures}
 
 # ------------------------------------------------------------------- modes --
 # A mode fixes the capture length and the cron schedule together, so the two
@@ -106,7 +120,7 @@ fi
 if [ "$SHOW_CRON" = "1" ]; then
     printf '# %s mode: %ss capture on %s\n' "$MODE" "$DURATION" "$MODE_SCHEDULE"
     printf 'MAILTO=""\n'
-    printf 'RETAIN_DAYS=%s\n' "${RETAIN_DAYS:-7}"
+    printf 'RETAIN_DAYS=%s\n' "${RETAIN_DAYS:-0}"
     printf '%s %s --mode %s\n' "$MODE_SCHEDULE" "$(readlink -f "$0")" "$MODE"
     exit 0
 fi
@@ -120,55 +134,23 @@ PING_INTERVAL=${PING_INTERVAL:-0.02}
 # archive (JPEG barely compresses, so the archive is near the frames' raw size).
 # That is ~12 GB/day, of which the webcam is very nearly half. Hourly mode lands
 # in the same place -- the two modes spend almost the same fraction of the clock
-# capturing, so retention costs the same either way. Seven days is ~85 GB
-# against the 307 GB free here. Setting WEBCAM=0 halves it.
-RETAIN_DAYS=${RETAIN_DAYS:-7}
+# capturing. The files here are the only copy, so nothing is pruned unless
+# RETAIN_DAYS asks for it (files older than that many days are deleted at the
+# start of each run). Setting WEBCAM=0 halves the volume.
+RETAIN_DAYS=${RETAIN_DAYS:-0}
 MIN_FREE_MB=${MIN_FREE_MB:-3000}
-
-# ------------------------------------------------------------------ remote --
-# Each segment is pushed to the collection host as soon as it is complete.
-# Measured 19.6 MB/s, so a 10min segment (~46 MB) plus its frame archive costs
-# about 5 s -- small enough to do inline. Inline also matters for correctness:
-# backgrounding it would put the upload's radio traffic on top of the next
-# capture, and this laptop's wifi shares the band the board is measuring.
-REMOTE=${REMOTE:-lg}
-REMOTE_DIR=${REMOTE_DIR:-/home/lg_csi/lg_csi_captures}
-UPLOAD=${UPLOAD:-1}
-# POST_ASYNC=1 (default; 0 = the old inline order): once the capture and its
-# frame archive are on disk, the upload and the labelling below go to a
-# background child and this script exits, so the next capture of a batch
-# starts ~30 s sooner. The radio concern above does not apply to it: the frame
-# archive is ~4 MB, the .bin is a remote mv of the live copy (which already
-# streams during every capture over wlo1, far from the board's channel), and
-# labelling runs on lg's GPU. The child holds POST_LOCK shared;
-# scripts/sync_captures.sh waits for it exclusively, so the catch-up sync never
-# races a still-running upload.
-POST_ASYNC=${POST_ASYNC:-1}
-POST_LOCK=${POST_LOCK:-/tmp/mtk-post.lock}
-
-# ------------------------------------------------------------------- live ---
-# Stream the capture to the collection host while it is still being written, so
-# a viewer on another machine can watch it grow instead of waiting out the
-# segment. The batch upload below stays the authority; this is additive, and a
-# failed live copy costs a live view rather than data.
-#
-# Safe on the radio: this goes over the laptop's uplink (wlo1, 5620 MHz), 320
-# MHz clear of the 5240 MHz channel the board measures. REQUIRE_WIRED still
-# governs the board->laptop hop, which is what must never ride the measured
-# link.
-LIVE=${LIVE:-1}
-LIVE_DIR=${LIVE_DIR:-$REMOTE_DIR/live}
 
 # ------------------------------------------------------------------ webcam --
 # One JPEG per second for the length of the capture, to label human presence
-# and movement against the CSI. Frames land on scratch, are archived when the
-# segment ends, and only the archive is kept and uploaded -- 570 loose files
-# per segment is a burden on the filesystem and a very slow scp.
+# and movement against the CSI. Frames land on scratch and are archived beside
+# the capture when the segment ends -- 570 loose files per segment is a burden
+# on the filesystem.
 WEBCAM=${WEBCAM:-1}
 # Set by the experiment wrapper: a run whose whole purpose is labelled
 # ground truth must not silently degrade into an unlabelled one.
 WEBCAM_REQUIRED=${WEBCAM_REQUIRED:-0}
-WEBCAM_DEV=${WEBCAM_DEV:-/dev/video2}
+# The camera device (rig.env); empty = no frames.
+WEBCAM_DEV=${WEBCAM_DEV:-}
 WEBCAM_W=${WEBCAM_W:-640}
 WEBCAM_H=${WEBCAM_H:-480}
 FRAME_TMP=${FRAME_TMP:-/tmp/csi-frames}
@@ -184,14 +166,17 @@ export WEBCAM_DEV WEBCAM_W WEBCAM_H WEBCAM_GRAB_TIMEOUT
 # check in preflight). REQUIRE_WIRED=0 is the old override that streams over
 # whatever link the route picks -- contaminated, kept for diagnostics only.
 REQUIRE_WIRED=${REQUIRE_WIRED:-1}
-WIRED_IFACE=${WIRED_IFACE:-enp1s0}
+# This host's interface on the cable to the board (`ip -br link`; rig.env).
+# Empty = no wired path: captures go over WiFi.
+WIRED_IFACE=${WIRED_IFACE:-}
 
-# How the board is reached. auto: the cable when the route to $BOARD leaves
-# via $WIRED_IFACE; otherwise WiFi, when this laptop is on the board's own AP
-# ($WIFI_SSID). Over WiFi the CSI is NOT streamed: the board records it to
-# its own $BOARD_SPOOL_DIR and the file is fetched once the capture is over
-# and the driver disarmed, so no transfer traffic rides the measured link
-# while it is measured. No live view in that mode.
+# How the board is reached. auto: the cable when $BOARD and $WIRED_IFACE are
+# set and the route to $BOARD leaves via $WIRED_IFACE; otherwise WiFi, when
+# this laptop is on the board's own AP ($WIFI_SSID). Over WiFi the CSI is NOT
+# streamed: the board records it to its own $BOARD_SPOOL_DIR and the file is
+# fetched once the capture is over and the driver disarmed, so no transfer
+# traffic rides the measured link while it is measured. No live view in that
+# mode.
 TRANSPORT=${TRANSPORT:-auto}            # auto | wired | wifi
 # The board's wlan0 address. Unset: read from $BOARD_WIFI_CACHE, which every
 # wired run refreshes ("<ip> <mac>"); when that address no longer answers as
@@ -212,9 +197,12 @@ SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=30
 BOARD_DIR=/var/csi
 BOARD_SCRIPT=$BOARD_DIR/csi_stream.sh
 
-LOCK=/tmp/mtk-capture.lock
+# The web server reads the same file (CAPTURE_LOCK) to tell a running capture.
+LOCK=${CAPTURE_LOCK:-/tmp/mtk-capture.lock}
 LOG=$CAPTURE_DIR/mtk_capture.log
-VENV=${VENV:-/home/cyphy/feitcsi_parser/.venv/bin/python}
+# The interpreter for the post-capture frame count: the repository's venv, else python3.
+VENV=${VENV:-$REPO/.venv/bin/python}
+[ -x "$VENV" ] || VENV=$(command -v python3 || true)
 
 mkdir -p "$CAPTURE_DIR"
 
@@ -245,7 +233,7 @@ free_mb=$(df -Pm "$CAPTURE_DIR" | awk 'NR==2 {print $4}')
 # The RS-232C control port is the only channel still live: "ka 01 01" is LG's
 # power-on command (ka = power, 01 = set id, 01 = on).
 #
-# It goes through the shared tmux session rather than to /dev/ttyUSB0 directly,
+# It goes through the shared tmux session rather than to the serial device directly,
 # because tio holds the port open -- a second writer would interleave with it
 # and neither side would parse cleanly.
 TIO_SESSION=${TIO_SESSION:-tio}
@@ -260,14 +248,21 @@ WAKE_WAIT=${WAKE_WAIT:-90}
 #
 #   1. "ka 01 01" -- LG's RS-232C power-on (ka = power, 01 = set id, 01 = on).
 #   2. "s" -- after boot the console is in the TV's control mode, not a shell.
-#   3. re-apply eth0's address -- it is set with "ip addr add" and so does NOT
-#      survive the reboot. Without this the board boots to a 169.254 link-local
-#      address only, and every ssh in this script fails with "no route to host".
+#   3. re-apply eth0's address (cable only) -- set with "ip addr add", it does
+#      NOT survive the reboot unless the board's own network config holds it.
+#      Without it the board boots to a 169.254 link-local address only, and
+#      every ssh in this script fails with "no route to host".
 #
-# All of it goes through the shared tmux session rather than to /dev/ttyUSB0
-# directly, because tio holds the port open and a second writer would
+# All of it goes through the shared tmux session rather than to the serial
+# device directly, because tio holds the port open and a second writer would
 # interleave with it.
+wired_configured() { [ -n "$BOARD" ] && [ -n "$WIRED_IFACE" ]; }
+
+# $1: the address that must answer once the board is up -- $BOARD, pinged out
+# of the cable only, or its WiFi address.
 wake_board() {
+    target=${1:-}
+    [ -n "$TIO_SESSION" ] || { log "WAKE  no TIO_SESSION set, cannot wake"; return 1; }
     tmux has-session -t "$TIO_SESSION" 2>/dev/null \
         || { log "WAKE  no tmux session '$TIO_SESSION', cannot wake"; return 1; }
 
@@ -289,23 +284,29 @@ wake_board() {
 
     # Idempotent: "ip addr add" on an address already present just reports
     # "File exists", which is fine -- it means the board never actually slept.
-    log "WAKE  re-applying $BOARD/$BOARD_CIDR to eth0"
-    tmux send-keys -t "$TIO_SESSION" \
-        "ip addr add $BOARD/$BOARD_CIDR dev eth0; ip link set eth0 up" Enter
+    if wired_configured; then
+        log "WAKE  re-applying $BOARD/$BOARD_CIDR to eth0"
+        tmux send-keys -t "$TIO_SESSION" \
+            "ip addr add $BOARD/$BOARD_CIDR dev eth0; ip link set eth0 up" Enter
+    fi
 
+    [ -n "$target" ] || { log "WAKE  sent; no address to check"; return 0; }
     waited=0
     while [ "$waited" -lt "$WAKE_WAIT" ]; do
         sleep 5
         waited=$(( waited + 5 ))
-        # Over the cable only: with no wired link the default route carries the
-        # ping out of the WiFi uplink, and on 2026-10-15 some host upstream
-        # answered for the board's address while the board was asleep.
-        if ping -I "$WIRED_IFACE" -c1 -W2 "$BOARD" >/dev/null 2>&1; then
-            log "WAKE  board answered after ${waited}s"
-            return 0
+        # $BOARD over the cable only: with no wired link the default route
+        # carries the ping out of the WiFi uplink, and on 2026-10-15 some host
+        # upstream answered for the board's address while the board was asleep.
+        if [ "$target" = "$BOARD" ] && wired_configured; then
+            ping -I "$WIRED_IFACE" -c1 -W2 "$target" >/dev/null 2>&1 || continue
+        else
+            ping -c1 -W2 "$target" >/dev/null 2>&1 || continue
         fi
+        log "WAKE  board answered at $target after ${waited}s"
+        return 0
     done
-    log "WAKE  board still silent ${WAKE_WAIT}s after shell+ifconfig"
+    log "WAKE  board still silent at $target ${WAKE_WAIT}s after the wake"
     return 1
 }
 
@@ -314,8 +315,12 @@ wake_board() {
 # cable but wlan0 has dropped the AP, every segment still "succeeds" -- it just
 # contains no CSI, and that is only visible later in the frame count. So the
 # association is checked before committing to a run, not after.
-WIFI_SSID=${WIFI_SSID:-ASUS_00_5G}
-WIFI_PROFILE_ID=${WIFI_PROFILE_ID:-777}
+# The AP the board measures (rig.env). Empty: any association with an address
+# passes, and a dropped one cannot be re-joined.
+WIFI_SSID=${WIFI_SSID:-}
+# The board's saved luna profile for that AP; empty skips the luna connect
+# (connman is tried either way).
+WIFI_PROFILE_ID=${WIFI_PROFILE_ID:-}
 WIFI_WAIT=${WIFI_WAIT:-120}
 # Regulatory domain to assert on the board before scanning. After a reboot the
 # radio sat on "country 00", which lists no 5 GHz channel at all, so the 5 GHz
@@ -334,7 +339,7 @@ wifi_up() {
         'iw dev wlan0 link 2>/dev/null | head -2; ip -4 addr show wlan0 2>/dev/null | grep inet' \
         2>>"$LOG")
     case $state in
-        *"SSID: $WIFI_SSID"*) ;;
+        *"SSID: $WIFI_SSID"*) ;;            # empty WIFI_SSID: any "SSID: " line
         *) return 1 ;;
     esac
     # Associated but addressless is not usable: the stimulus ping needs a
@@ -347,26 +352,32 @@ wifi_up() {
 
 ensure_wifi() {
     wifi_up && return 0
+    if [ -z "$WIFI_SSID" ]; then
+        log "WIFI  wlan0 not associated, and no WIFI_SSID to re-join"
+        return 1
+    fi
 
-    log "WIFI  wlan0 not on $WIFI_SSID, connecting to profileId $WIFI_PROFILE_ID"
+    log "WIFI  wlan0 not on $WIFI_SSID, re-joining it"
     # Fire and forget. The reply cannot be read reliably (see above), so the
     # outcome is judged by polling the link rather than by parsing a response.
     # A fresh scan first, and the request repeated every 20 s: after a reboot
-    # the board sat on ASUS_00_2.4G and one connect did nothing (2026-10-15),
+    # the board sat on the AP's 2.4 GHz network and one connect did nothing (2026-10-15),
     # as on 2026-10-01 ("Network not found" until findnetworks).
     waited=0
     while [ "$waited" -lt "$WIFI_WAIT" ]; do
         if [ $(( waited % 20 )) -eq 0 ]; then
-            ssh "${SSH_OPTS[@]}" "root@$BOARD" \
-                "luna-send -n 1 luna://com.webos.service.wifi/findnetworks '{}' >/dev/null 2>&1 & sleep 3;
-                 luna-send -n 1 luna://com.webos.service.wifi/connect '{\"profileId\":$WIFI_PROFILE_ID}' >/dev/null 2>&1 &
-                 sleep 1" \
-                >/dev/null 2>>"$LOG"
+            if [ -n "$WIFI_PROFILE_ID" ]; then
+                ssh "${SSH_OPTS[@]}" "root@$BOARD" \
+                    "luna-send -n 1 luna://com.webos.service.wifi/findnetworks '{}' >/dev/null 2>&1 & sleep 3;
+                     luna-send -n 1 luna://com.webos.service.wifi/connect '{\"profileId\":$WIFI_PROFILE_ID}' >/dev/null 2>&1 &
+                     sleep 1" \
+                    >/dev/null 2>>"$LOG"
+            fi
             # Second route to the same AP, through connman, which is what the
             # luna service drives underneath: assert the regulatory domain,
             # scan, and connect the saved service for the SSID (its name
             # carries the SSID in hex; the stored passphrase comes with it).
-            # On 2026-10-15 this is what moved the board from ASUS_00_2.4G to
+            # On 2026-10-15 this is what moved the board from the 2.4 GHz network to
             # the 5 GHz AP after the luna connect had done nothing.
             hex=$(printf '%s' "$WIFI_SSID" | od -An -tx1 | tr -d ' \n')
             ssh "${SSH_OPTS[@]}" "root@$BOARD" \
@@ -420,12 +431,16 @@ find_by_mac() {
 }
 
 # The WiFi transport: this laptop must be on the board's AP, and the board's
-# wlan0 address has to be found. Sets BOARD and iface, or returns 1 with the
-# reason logged.
+# wlan0 address has to be found. Sets BOARD and iface, or returns with the
+# reason logged: 1 when nothing on the board's side can help, 2 when the board
+# simply does not answer (asleep, perhaps -- the caller may wake it).
 wifi_transport() {
-    ssid=$(iw dev "$iface" link 2>/dev/null | sed -n 's/^[[:space:]]*SSID: //p' | head -1)
-    if [ "$ssid" != "$WIFI_SSID" ]; then
-        log "ABORT no cable to the board, and this laptop's '$iface' is on '${ssid:-no network}', not $WIFI_SSID -- plug the cable in or join $WIFI_SSID"
+    if [ -z "$WIFI_SSID" ]; then
+        if wired_configured; then
+            log "ABORT no cable to the board ($BOARD routes via '${iface:-nothing}', not $WIRED_IFACE -- cable out, or the board asleep with no serial wake), and no WIFI_SSID for a WiFi capture"
+        else
+            log "ABORT no cable path (BOARD + WIRED_IFACE) and no WIFI_SSID -- set them in rig.env"
+        fi
         return 1
     fi
     mac="" cand=$BOARD_WIFI
@@ -433,11 +448,17 @@ wifi_transport() {
         read -r cached mac <"$BOARD_WIFI_CACHE"
         [ -n "$cand" ] || cand=$cached
     fi
-    if [ -z "$cand" ] && [ -z "$mac" ]; then
-        log "ABORT board's WiFi address unknown -- one wired capture records it in $BOARD_WIFI_CACHE, or set BOARD_WIFI"
+    if [ -z "$cand" ]; then
+        log "ABORT board's WiFi address unknown -- set BOARD_WIFI, or one wired capture records it in $BOARD_WIFI_CACHE"
         return 1
     fi
-    if [ -n "$cand" ] && board_is "$cand" "$mac"; then
+    iface=$(route_dev "$cand")
+    ssid=$(iw dev "$iface" link 2>/dev/null | sed -n 's/^[[:space:]]*SSID: //p' | head -1)
+    if [ "$ssid" != "$WIFI_SSID" ]; then
+        log "ABORT no cable to the board, and this laptop's '${iface:-?}' is on '${ssid:-no network}', not $WIFI_SSID -- plug the cable in or join $WIFI_SSID"
+        return 1
+    fi
+    if board_is "$cand" "$mac"; then
         BOARD=$cand
     elif [ -n "$mac" ] && found=$(find_by_mac "$mac" "$iface") && [ -n "$found" ] \
          && board_is "$found" "$mac"; then
@@ -445,30 +466,35 @@ wifi_transport() {
         BOARD=$found
         printf '%s %s\n' "$BOARD" "$mac" >"$BOARD_WIFI_CACHE"
     else
-        log "ABORT board not reachable over WiFi (tried ${cand:-nothing}${mac:+, MAC $mac}) -- asleep, off $WIFI_SSID, or answering out of its unplugged eth0; plug the cable in"
-        return 1
+        log "LINK  board not reachable over WiFi (tried $cand${mac:+, MAC $mac}) -- asleep, off $WIFI_SSID, or answering out of its unplugged eth0"
+        return 2
     fi
     iface=$(route_dev "$BOARD")
     return 0
 }
 
-iface=$(route_dev "$BOARD")
-# A sleeping board drops its Ethernet link, so the route to it leaves by the
-# WiFi uplink and a run would be refused (or sent over WiFi) before the wake
-# ever ran -- the wake used to sit behind the transport check. When the cable
-# port has no carrier and the serial console is there, wake first and look
-# again (2026-10-15: every Start after the laptop's suspend aborted this way).
-wired_carrier() { [ "$(cat /sys/class/net/$WIRED_IFACE/carrier 2>/dev/null)" = "1" ]; }
-if [ "$TRANSPORT" = auto ] && [ "$iface" != "$WIRED_IFACE" ] && ! wired_carrier \
-   && tmux has-session -t "$TIO_SESSION" 2>/dev/null; then
-    log "LINK  no carrier on $WIRED_IFACE -- board asleep? trying the serial wake before choosing a transport"
-    if wake_board; then
-        sleep 3
-        iface=$(route_dev "$BOARD")
+iface=""
+if wired_configured; then
+    iface=$(route_dev "$BOARD")
+    # A sleeping board drops its Ethernet link, so the route to it leaves by the
+    # WiFi uplink and a run would be refused (or sent over WiFi) before the wake
+    # ever ran -- the wake used to sit behind the transport check. When the cable
+    # port has no carrier and the serial console is there, wake first and look
+    # again (2026-10-15: every Start after the laptop's suspend aborted this way).
+    wired_carrier() { [ "$(cat /sys/class/net/$WIRED_IFACE/carrier 2>/dev/null)" = "1" ]; }
+    if [ "$TRANSPORT" = auto ] && [ "$iface" != "$WIRED_IFACE" ] && ! wired_carrier \
+       && [ -n "$TIO_SESSION" ] && tmux has-session -t "$TIO_SESSION" 2>/dev/null; then
+        log "LINK  no carrier on $WIRED_IFACE -- board asleep? trying the serial wake before choosing a transport"
+        if wake_board "$BOARD"; then
+            sleep 3
+            iface=$(route_dev "$BOARD")
+        fi
     fi
 fi
 if [ "$TRANSPORT" = auto ]; then
-    if [ "$iface" = "$WIRED_IFACE" ] || [ "$REQUIRE_WIRED" != "1" ]; then
+    # REQUIRE_WIRED=0 streams to $BOARD over whatever link the route picks.
+    if [ -n "$BOARD" ] && { { [ -n "$WIRED_IFACE" ] && [ "$iface" = "$WIRED_IFACE" ]; } \
+                            || [ "$REQUIRE_WIRED" != "1" ]; }; then
         TRANSPORT=wired
     else
         TRANSPORT=wifi
@@ -476,22 +502,30 @@ if [ "$TRANSPORT" = auto ]; then
 fi
 case $TRANSPORT in
     wired)
-        if [ "$iface" != "$WIRED_IFACE" ]; then
+        [ -n "$BOARD" ] || die "TRANSPORT=wired needs BOARD (the board's eth0 address) -- set it in rig.env"
+        [ -n "$iface" ] || iface=$(route_dev "$BOARD")
+        if [ -z "$WIRED_IFACE" ] || [ "$iface" != "$WIRED_IFACE" ]; then
             if [ "$REQUIRE_WIRED" = "1" ]; then
-                die "transfer would use '$iface', not wired '$WIRED_IFACE' -- CSI would be self-generated (set REQUIRE_WIRED=0 to override)"
+                die "transfer would use '$iface', not wired '${WIRED_IFACE:-unset}' -- CSI would be self-generated (set WIRED_IFACE in rig.env, or REQUIRE_WIRED=0 to override)"
             fi
-            log "WARN  transfer over '$iface', not wired '$WIRED_IFACE' -- CSI may be contaminated"
+            log "WARN  transfer over '$iface', not wired '${WIRED_IFACE:-unset}' -- CSI may be contaminated"
         fi
         if ! ping -c2 -W2 "$BOARD" >/dev/null 2>&1; then
-            log "board $BOARD silent on $WIRED_IFACE, trying serial wake"
-            wake_board || die "board $BOARD unreachable and serial wake failed"
+            log "board $BOARD silent on $iface, trying serial wake"
+            wake_board "$BOARD" || die "board $BOARD unreachable and serial wake failed"
         fi
         log "LINK  wired board $BOARD via $iface" ;;
     wifi)
-        wifi_transport || exit 1
-        # The live shipper would push the growing file to lg while the board
-        # records, and over WiFi there is no growing file to push anyway.
-        LIVE=0
+        wifi_transport; rc=$?
+        if [ "$rc" = 2 ]; then
+            # Asleep, most likely: wake it over the serial console and look again.
+            wake_board "$cand" && { sleep 3; wifi_transport; rc=$?; }
+        fi
+        case $rc in
+            0) ;;
+            2) die "board not reachable over WiFi${TIO_SESSION:+, and the serial wake did not bring it back} -- plug the cable in" ;;
+            *) exit 1 ;;
+        esac
         log "LINK  wifi board $BOARD via $iface (recorded on the board, fetched after)" ;;
     *)
         die "unknown TRANSPORT '$TRANSPORT' (expected auto, wired or wifi)" ;;
@@ -611,7 +645,7 @@ flock -n 9 || { say "FATAL another capture already running"; exit 3; }
 
 [ -x "$IW" ] || { say "FATAL $IW missing"; exit 4; }
 
-# Room for the whole capture before arming: ~180 kB/s at the 43 Hz stimulus,
+# Room for the whole capture before arming: ~180 kB/s at the 0.02 s stimulus (~42 Hz),
 # budgeted at 250 kB/s so a faster AP cannot fill the spool halfway.
 if [ -n "$SPOOL" ]; then
     need=$(( SECS * 250 ))
@@ -745,12 +779,11 @@ fi
 
 # ----------------------------------------------------------------- capture ---
 # One stamp for both artefacts, so a segment's CSI and its frames share a name
-# and sort together on the collection host.
+# and sort together.
 STAMP=$(date '+%Y%m%d_%H%M%S')
 OUT=$CAPTURE_DIR/$STAMP.bin
 FRAMES=$FRAME_TMP/$STAMP
 ARCHIVE=$CAPTURE_DIR/${STAMP}_frames.tar
-LIVE_PATH=$LIVE_DIR/$STAMP.bin
 
 log "START $(basename "$OUT")  ${DURATION}s via $iface  (${free_mb}MB free)"
 start=$SECONDS
@@ -765,7 +798,13 @@ start=$SECONDS
 # not starting, so a busy camera is fatal rather than a warning.
 WEBCAM_PID=""
 if [ "$WEBCAM" = "1" ]; then
-    if [ ! -e "$WEBCAM_DEV" ]; then
+    if [ -z "$WEBCAM_DEV" ]; then
+        if [ "$WEBCAM_REQUIRED" = "1" ]; then
+            log "ABORT no WEBCAM_DEV set -- refusing to capture unlabelled"
+            exit 1
+        fi
+        log "NOTE  no WEBCAM_DEV set, capturing CSI without frames"
+    elif [ ! -e "$WEBCAM_DEV" ]; then
         # Absent is not gentler than busy: both end in a capture with no
         # labels. On 20260915 the camera dropped off the USB bus mid-run
         # ("159 frames, 141 failures"), and once gone the node stays gone, so
@@ -789,8 +828,7 @@ if [ "$WEBCAM" = "1" ]; then
     fi
 fi
 
-# Backgrounded so the live shipper has a PID to guard on -- it needs to know
-# exactly when the writer stops, and `wait` returns the same status the
+# Backgrounded, and waited on below: `wait` returns the same status the
 # foreground form did.
 SPOOL=""
 if [ "$TRANSPORT" = wifi ]; then
@@ -805,23 +843,9 @@ else
 fi
 CAPTURE_PID=$!
 
-SHIP_PID=""
-if [ "$LIVE" = "1" ]; then
-    LIVE_LOG=$LOG "$(dirname "$0")/csi_live_ship.sh" \
-        "$OUT" "$LIVE_PATH" "$CAPTURE_PID" >>"$LOG" 2>&1 &
-    SHIP_PID=$!
-fi
-
 wait "$CAPTURE_PID"
 rc=$?
 elapsed=$(( SECONDS - start ))
-
-# Let the shipper flush the tail of the file before anything moves it.
-live_ok=0
-if [ -n "$SHIP_PID" ]; then
-    wait "$SHIP_PID" 2>/dev/null && live_ok=1
-    [ "$live_ok" = 1 ] || log "WARN  live ship did not complete, batch upload will cover it"
-fi
 
 # The grabber paces itself to the same DURATION, so this normally returns at
 # once. It is a real wait rather than a kill because a half-written final JPEG
@@ -830,7 +854,7 @@ if [ -n "$WEBCAM_PID" ]; then
     # Bounded, not an open-ended wait. A UVC device that drops off the bus
     # leaves its /dev node behind, so the -e check above still passes and the
     # grab blocks on a device that will never answer. That used to hold the
-    # segment open indefinitely: it never archived, never uploaded, and the
+    # segment open indefinitely: it never archived, and the
     # next cron fire was skipped on the lock. CSI is the primary signal and
     # must not be held hostage by the camera that only labels it.
     grace_end=$(( SECONDS + WEBCAM_GRACE ))
@@ -903,11 +927,11 @@ magic=$(head -c1 "$OUT" | od -An -tx1 | tr -d ' \n')
 [ "$magic" = "ac" ] || log "WARN  $(basename "$OUT") starts with 0x$magic, expected 0xac"
 
 frames=""
-if [ -x "$VENV" ]; then
-    frames=$("$VENV" - "$OUT" <<'PYEOF' 2>/dev/null
+if [ -n "$VENV" ] && [ -x "$VENV" ]; then
+    frames=$("$VENV" - "$OUT" "$REPO" <<'PYEOF' 2>/dev/null
 import sys
 import numpy as np
-sys.path.insert(0, "/home/cyphy/feitcsi_parser")
+sys.path.insert(0, sys.argv[2])
 from backend.mtk import MTKIndex
 
 i = MTKIndex(sys.argv[1])
@@ -937,7 +961,7 @@ log "DONE  $(basename "$OUT")  ${human}  ${elapsed}s  rc=$rc  ${frames:-parse sk
 # ----------------------------------------------------------------- archive ---
 # Plain tar, no compression. JPEG is already entropy-coded: measured 4.0% saved
 # on a normal segment, which does not pay for the CPU. The archive exists to
-# replace ~570 scp round trips with one, and that saving is unaffected.
+# keep ~570 loose files per segment off the filesystem, and that is unaffected.
 #
 # The exception is a dark or static scene, where near-uniform frames compressed
 # 92.7%. If the camera is ever run blind for long stretches, revisit this.
@@ -952,89 +976,21 @@ if [ -d "$FRAMES" ]; then
     fi
 fi
 
-# ------------------------------------------------------------------ upload ---
-# Date directory from the segment's own stamp, not from today's date: a segment
-# that starts at 23:59 and is uploaded after midnight belongs with the day it
-# recorded, not the day it finished.
-# plog tags lines from the background child "POST" so the web, already
-# following the next capture, does not read them as this one finishing.
-plog() { if [ "$POST_ASYNC" = "1" ]; then log "POST  $*"; else log "$*"; fi; }
-
-post_upload() {
-    if [ "$UPLOAD" = "1" ]; then
-        day=${STAMP%%_*}
-        dest=$REMOTE_DIR/$day
-        if ssh "${SSH_OPTS[@]}" "$REMOTE" "mkdir -p '$dest'" 2>>"$LOG"; then
-            # The live copy is already the whole file. Promote it with a remote
-            # mv rather than sending the same 45 MB a second time; fall through to
-            # scp if it is short or missing.
-            if [ "$live_ok" = 1 ]; then
-                lsz=$(stat -c %s "$OUT" 2>/dev/null || echo 0)
-                if ssh "${SSH_OPTS[@]}" "$REMOTE" \
-                     "[ \"\$(stat -c %s '$LIVE_PATH' 2>/dev/null || echo 0)\" = '$lsz' ] \
-                      && mv -f '$LIVE_PATH' '$dest/'" 2>>"$LOG"; then
-                    plog "UPLOAD $(basename "$OUT") -> $REMOTE:$dest/ (promoted live copy)"
-                    promoted=1
-                else
-                    plog "WARN  live copy incomplete, falling back to scp"
-                    promoted=0
-                fi
-            else
-                promoted=0
-            fi
-
-            for f in "$OUT" "$ARCHIVE"; do
-                [ -f "$f" ] || continue
-                [ "$f" = "$OUT" ] && [ "$promoted" = 1 ] && continue
-                if scp -o BatchMode=yes -o LogLevel=ERROR -q "$f" "$REMOTE:$dest/" 2>>"$LOG"; then
-                    plog "UPLOAD $(basename "$f") -> $REMOTE:$dest/"
-                    # The capture is safely in $dest now, so a live copy left
-                    # behind (short, or doubled by a dropped link) is only junk
-                    # that the web listing shows as a second capture.
-                    if [ "$f" = "$OUT" ] && [ "$LIVE" = "1" ]; then
-                        ssh "${SSH_OPTS[@]}" "$REMOTE" "rm -f '$LIVE_PATH'" 2>>"$LOG" \
-                            && plog "LIVE  removed the unpromoted live copy $LIVE_PATH"
-                    fi
-                else
-                    # Left on disk deliberately. Retention prunes by age, so a
-                    # failed upload survives days of retries rather than being
-                    # lost at the end of this run.
-                    plog "WARN  upload of $(basename "$f") failed, kept locally"
-                fi
-            done
-        else
-            plog "WARN  cannot mkdir $dest on $REMOTE, skipping upload"
-        fi
-
-        # Label the frames while the capture is still fresh. A capture whose labels
-        # were never generated is one nobody can score later without going back to
-        # find the frames, and by then the reason for caring has usually passed.
-        #
-        # Runs after the upload because it works on the archive that upload just
-        # placed, and on the collection host because that is where the GPU is --
-        # 55 fps there against a CPU crawl here, and labelling must never compete
-        # with a capture for this laptop's radio or its camera.
-        #
-        # Never fatal. The frames are archived either way, and scripts/label_frames.sh
-        # re-runs against them at any time.
-        if [ "${CV:-1}" = "1" ] && [ -f "$ARCHIVE" ]; then
-            if out=$("$(dirname "$0")/label_frames.sh" "$STAMP" 2>&1); then
-                printf '%s\n' "$out" | while IFS= read -r line; do plog "LABEL$line"; done
-            else
-                plog "WARN  labelling skipped: $(printf '%s' "$out" | tail -1)"
-            fi
-        fi
+# ------------------------------------------------------------------- label ---
+# Person detections for the frames, while the capture is still fresh: a capture
+# whose labels were never generated is one nobody can score later without going
+# back to find the frames. Off unless asked for (CV=1; the web's "label frames"
+# box): YOLO on this host's CPU takes seconds per minute of frames, and it needs
+# the weights (CV_WEIGHTS in rig.env).
+#
+# Never fatal. The frames are archived either way, and scripts/label_frames.sh
+# re-runs against them at any time.
+if [ "${CV:-0}" = "1" ] && [ -f "$ARCHIVE" ]; then
+    if out=$("$(dirname "$0")/label_frames.sh" "$STAMP" 2>&1); then
+        printf '%s\n' "$out" | while IFS= read -r line; do log "LABEL$line"; done
+    else
+        log "WARN  labelling skipped: $(printf '%s' "$out" | tail -1)"
     fi
-}
-
-if [ "$POST_ASYNC" = "1" ] && [ "$UPLOAD" = "1" ]; then
-    exec 8>"$POST_LOCK"
-    flock -s 8
-    # 9>&-: the child must not keep the capture lock, or the next run SKIPs.
-    ( exec 9>&-; post_upload ) </dev/null &
-    log "POST  upload + labelling of $STAMP continue in the background (pid $!)"
-else
-    post_upload
 fi
 
 exit 0

@@ -1,7 +1,11 @@
-"""Laptop side of the always-on board run (backend/stream_run.py, user 2026-11-17): pulls the closed CSI segments
+"""Laptop side of the always-on board run (backend/stream_run.py): pulls the closed CSI segments
 and the judgment log from the board, keeps the raw stream as capture files, one per hour.
 
-    python scripts/stream_pull.py --dest ~/csi_stream [--board root@192.168.50.80] [--every 10]
+    python scripts/stream_pull.py --dest ~/csi_stream [--board root@ADDRESS] [--out /var/csi/stream] [--every 10]
+
+``--board`` defaults to ``root@$BOARD`` (rig.env or the environment; the board's eth0 address on the cable -- the pull
+moves ~180 kB/s, which must not ride the measured WiFi). ``--out`` is the board run's ``--out``
+(``python3 -m backend.stream_run --out /var/csi/stream``), where its ``judgments.jsonl`` is written.
 
 Each closed segment (``seg_NNNNN.bin`` in the board's ``--segs``) is appended to ``<dest>/<YYYYMMDD_HHMMSS>.bin``
 and then deleted on the board; segments end at frame-group boundaries, so every file is a valid capture and their
@@ -19,13 +23,18 @@ import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from backend import rig  # noqa: E402
+
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dest", type=Path, required=True)
-    ap.add_argument("--board", default="root@192.168.50.80")
-    ap.add_argument("--segs", default="/tmp/csi-stream")
-    ap.add_argument("--out", default="/var/csi/stream/out")
+    board = rig.get("BOARD")
+    ap.add_argument("--board", default=f"root@{board}" if board else None, required=board is None,
+                    help="ssh target of the board (default: root@$BOARD from rig.env)")
+    ap.add_argument("--segs", default="/tmp/csi-stream", help="the board run's --segs")
+    ap.add_argument("--out", default="/var/csi/stream", help="the board run's --out (holds judgments.jsonl)")
     ap.add_argument("--every", type=float, default=10.0)
     a = ap.parse_args()
     a.dest.mkdir(parents=True, exist_ok=True)

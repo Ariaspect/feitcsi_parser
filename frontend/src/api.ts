@@ -46,11 +46,11 @@ export interface CaptureFile {
   /** Fraction of camera frames with a person, whenever a camera sidecar exists. */
   camera_occupancy?: number;
   /** What the capture was taken of, in a few words ("small move + rotating
-   *  fan"): the user's GT table, else the scenario typed at capture time.
+   *  fan"): the GT table, else the scenario typed at capture time.
    *  `recorded_source` says which. */
   recorded?: string;
   recorded_source?: string;
-  /** Binary ground truth: the user's GT table, else the operator's presence. */
+  /** Binary ground truth: the GT table, else the operator's presence. */
   gt?: "person" | "empty";
   gt_source?: string;
 }
@@ -68,7 +68,7 @@ export async function fetchCaptures(signal?: AbortSignal): Promise<CaptureFile[]
  *  length. The tabs are read on one-minute captures; a multi-hour session
  *  (20261023_132301, 1.7 GB) is newest by mtime but costs minutes and GBs to
  *  open, so "ordinary" is at most twice the listing's median size -- a
- *  one-minute capture is ~11 MB at 43 Hz, and the median follows the rate if
+ *  one-minute capture is ~11 MB at 42 Hz, and the median follows the rate if
  *  it changes. Falls back to the newest of all. *captures* is newest first. */
 export function defaultCapture(captures: CaptureFile[]): CaptureFile {
   const sizes = captures.map((f) => f.size_bytes).sort((a, b) => a - b);
@@ -402,12 +402,11 @@ export async function fetchLabels(
 export interface CapturePreflight {
   checked_at: number | null;
   board_reachable: boolean | null;
-  link: "wired" | "wifi" | "none" | null;   // what a capture started now would use
+  link: "wired" | "wifi" | "none" | null;   // what a capture started now would use (from rig.env and the route)
   link_detail: string | null;
   board_address: string | null;
   webcam_busy: boolean | null;
   webcam_holder: string | null;
-  remote_reachable: boolean | null;
   disk_free_mb: number | null;
   capture_lock_busy: boolean | null;
   checking: boolean;
@@ -435,7 +434,6 @@ export interface CaptureJob {
   room: string | null;
   scenario: string | null;
   note: string | null;
-  upload: boolean;
   label: boolean;
   presence: string | null;
   created_at: number;
@@ -454,18 +452,16 @@ export interface CaptureStatus {
   log: string[];
   script: string;
   capture_dir: string;
+  /** the rig (rig.env on the server); null = not configured */
   board: string | null;
-  remote: string | null;
+  wired_iface: string | null;
+  wifi_ssid: string | null;
+  webcam_dev: string | null;
   limits: Record<string, [number, number]>;
-  /** the board's stimulus ping interval, fixed server-side (0.02 s, about 43 Hz of CSI) */
+  /** the board's stimulus ping interval, fixed server-side (0.02 s, about 42 Hz of CSI) */
   ping_interval: number;
   /** machine that runs the capture script */
   host: string;
-  /** present when this server forwarded the request to the capture laptop */
-  proxied_via?: string;
-  proxy_host?: string;
-  /** catch-up upload of captures recorded while lg was unreachable */
-  sync?: { running: boolean; last_at: number | null; last_result: string | null; pending: number | null; error: string | null };
 }
 
 export interface CaptureStartRequest {
@@ -476,7 +472,7 @@ export interface CaptureStartRequest {
   room?: string;
   scenario?: string;
   note?: string;
-  upload: boolean;
+  /** person detections for the frames after each capture (YOLO; needs CV_WEIGHTS on the server) */
   label: boolean;
   /** operator's ground truth when there is no webcam: "occupied" | "empty"; omitted = not stated */
   presence?: "occupied" | "empty";
@@ -521,12 +517,6 @@ export async function fetchCaptureConditions(path: string, signal?: AbortSignal)
   const res = await fetch(`/api/capture_conditions?path=${encodeURIComponent(path)}`, { signal });
   if (!res.ok) throw await captureError(res, "capture conditions");
   return (await res.json()) as Partial<CaptureFile>;
-}
-
-export async function syncCaptures(): Promise<CaptureStatus> {
-  const res = await fetch("/api/capture/sync", { method: "POST" });
-  if (!res.ok) throw await captureError(res, "capture sync");
-  return (await res.json()) as CaptureStatus;
 }
 
 /** Room of a capture as the final model sees it: which fold judges it. */
@@ -624,6 +614,8 @@ export interface RealtimePresence {
   fold: string;
   trained_on: string[];
   threshold: number;
+  /** Windows whose CSI rate is under this are not judged. */
+  min_rate_hz: number;
   hop_s: number;
   window_s: number;
   install_minutes: number;
@@ -653,7 +645,6 @@ export interface RealtimeStatus {
   frames: number;
   presence: RealtimePresence;
   log: string[];
-  proxied_via?: string;
 }
 
 async function realtimeCall(url: string, what: string, init?: RequestInit): Promise<RealtimeStatus> {

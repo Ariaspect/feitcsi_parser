@@ -16,7 +16,7 @@
 
 | 모델 | 슬라이드 | 가중치 | 판정 코드 | 학습·평가 코드와 결과 |
 |---|---|---|---|---|
-| **최종 모델**: 60초 창 Transformer (특징 13개, 파라미터 3,665개, 60초 창 전체로 학습, 13~25 epoch 가중치 평균(SWA), seed 0 한 모델, P > 0.5면 재실, 30 Hz 미만 창은 판정하지 않음) | p2, p11~12, p19~26, p28~31, p33, p36, p40~43, p49 | `backend/tfm_deck.npz`, `backend/tfm_deck.json` | `backend/tfm_phys.py` (`calibrate`, `predict`, `judge`), `backend/tfm_model.py` (`forward`) | `experiments/final_window_swa_20261130/lg/scripts/cy_v2_eval.py` (`v1_full_swa`), `export_final_model.py`; 결과 `lg/results/final60/` |
+| **최종 모델**: 60초 창 Transformer (특징 13개, 파라미터 3,665개, 60초 창 전체로 학습, 13~25 epoch 가중치 평균(SWA), seed 0 한 모델, P > 0.5면 재실, 30 Hz 미만 창은 판정하지 않음) | p2, p11~12, p19~26, p28~31, p33, p36, p40~43, p49 | `backend/tfm_deck.npz`, `backend/tfm_deck.json`, 채널 목록 `backend/tfm_phys.json` (판정 코드가 시작할 때 읽음) | `backend/tfm_phys.py` (`calibrate`, `predict`, `judge`), `backend/tfm_model.py` (`forward`) | `experiments/final_window_swa_20261130/lg/scripts/cy_v2_eval.py` (`v1_full_swa`), `export_final_model.py`; 결과 `lg/results/final60/` |
 | **30초 모델**: 같은 방식, 30초 창(31 토큰, 파라미터 3,185개) | p27, p28, p44, p45 | `experiments/final_window_swa_20261130/models/tfm_deck30.npz`, `.json` (다시 학습해 덱의 30초 P를 모두 그대로 재현함을 확인) | `backend/tfm_model.py` `forward` (31 토큰 입력) | `lg/scripts/cy_final30.py`, `cy_final30_seeds.py`, `export_final30_model.py`; 결과 `lg/results/final30/` |
 | **Model Size Study** (ablation 18개 설정 × seed 5개) | p50 | 학습 후 버림 (결과만 보존) | — | `lg/scripts/cy_v2_ablation.py`; 결과 `lg/results/ablation/table.csv`, `rows.csv.gz` |
 | **E2E 모델** (원시 CSI 입력, `sbo.B.lfhftl.st16.att.noaug.xt`, seed 3개 × 폴드 5개) | p46~48 | `backend/e2e_deploy/` (`experiments/e2e/deploy_bundle_xt.py`로 변환; `check.json`: 창 1,458개에서 numpy와 torch 판정 차이 0) | `backend/e2e_np.py`, `backend/stream_e2e.py`, `backend/stream_run_e2e.py` | `experiments/e2e/` (`README.md`; 학습 `run.py`, `configs.py`, `e2e.py`), `experiments/final_deck_20261128/lg/e2e/` (`xt_fit.py`, `xt_loeo.py`); 결과 `experiments/final_deck_20261128/lg/results/e2e_loeo_*.xt.csv`, `laptop/rtp/e2e5s_xt_*.csv` |
@@ -43,8 +43,8 @@ PoC, E2E, 데이터셋 분량(p18, p37~39) 수치의 출처는 `experiments/fina
 
 | 용도 | 실행 |
 |---|---|
-| 보드에서 상시 수집 + 5초마다 판정 | `python3 -m backend.stream_run --out DIR --fold scnC --install 5` (설치 직후 빈방 5분으로 보정). 보드에 `/var/csi/csi_stream.sh`(캡처 스크립트의 보드 쪽, `scripts/capture_mtk_hourly.sh`가 설치)와 `backend/` 사본이 있어야 합니다 |
-| 웹 (Channel, Doppler, Physics, Realtime 탭) | `uv run uvicorn backend.app:app --port 8000` 후 프런트엔드 빌드, 자세한 방법은 `README.md`의 Run |
+| 보드에서 상시 수집 + 5초마다 판정 | `python3 -m backend.stream_run --out DIR --fold scnC --install 5` (설치 직후 빈방 5분으로 보정). 보드에 `/var/csi/csi_stream.sh`(캡처 스크립트의 보드 쪽, `scripts/capture_mtk_hourly.sh`가 설치)와 `backend/` 사본이 있어야 합니다. 복사와 실행 명령은 `README.md`의 The always-on run on the board |
+| 웹 (Channel, Doppler, Physics, Realtime 탭) | `npm --prefix frontend run build`로 프런트엔드를 빌드한 뒤 `uv run uvicorn backend.app:app --port 8000`, 자세한 방법은 `README.md`의 Run. 캡처와 Realtime 탭은 보드와 연결된 노트북에서 `rig.env`를 채운 뒤 씁니다 (`README.md`의 Connecting the board) |
 | Realtime 탭 | `backend/realtime.py` + `backend/realtime_presence.py`: 보드 스트림을 받아 최종 모델(작은 방 + 큰 방으로 학습한 폴드 `scnC`)로 5초마다 판정 |
 | 데모 영상 (p21)과 생성 스크립트 | `experiments/final_window_swa_20261130/laptop/demo/` |
 | 원시 캡처에서 덱 수치 검증 | `scripts/verify_deck_model.py` (903분 최대 차이 1.8e-7, 판정 차이 없음) |
@@ -54,7 +54,9 @@ PoC, E2E, 데이터셋 분량(p18, p37~39) 수치의 출처는 `experiments/fina
 
 | 단계 | 코드 |
 |---|---|
-| 보드 상시 수집 (LG O26, MT7921, ~40 Hz) | `scripts/capture_continuous.sh`, `capture_mtk_hourly.sh`, `csi_live_ship.sh`, `sync_captures.sh`, `scripts/stream_pull.py` |
+| 보드 연결 (시리얼 콘솔은 깨우기·복구, 유선 랜은 데이터, 랜이 없으면 WiFi) | `rig.env.example` → `rig.env`, `scripts/rig_env.sh`, `backend/rig.py`; 절차는 `README.md`의 Connecting the board |
+| 캡처 (LG O26, MT7921, 약 42 Hz; 노트북 `captures/`에 저장) | `scripts/capture_mtk_hourly.sh` (웹의 캡처 버튼과 cron이 같은 스크립트를 실행), `scripts/webcam_capture.sh`, `scripts/label_frames.sh` |
+| 보드 상시 실행의 노트북 쪽 | `scripts/stream_pull.py` (구간 파일과 `judgments.jsonl`을 유선으로 가져옴) |
 | 캡처 파싱 | `backend/mtk.py` (`MTKIndex`, `decode_complex`); 프레임 선택 `backend/framediff.py` (`_uniform_selection`) |
 | 특징 13개 (1초마다; 움직임 3, 호흡 4, 비인체 구분 6) | `backend/tfm_phys_fast.py` (`series`, `series_grid`), 기준 산식 `backend/tfm_phys.py`, `backend/tfm_series.py`; 부품 `af8.py`, `af8_env1.py`, `farsense.py`, `framediff.py`, `breath_components.py`, `presence.py`, `doppler.py` |
 | 보정 (log 후 (값 − 기준 5분 중앙값) ÷ exp(½ log 기준 MAD + ½ log 학습 방 MAD); 기준은 환경 폴드는 라벨 없이 고른 P 하위 5분(low-P5), 시나리오·Realtime·보드는 설치 직후 빈방 5분) | `backend/tfm_phys.py` `calibrate`; 스트리밍 `backend/stream_phys.py` (`Reference`, `calibrate`) |
@@ -65,7 +67,7 @@ PoC, E2E, 데이터셋 분량(p18, p37~39) 수치의 출처는 `experiments/fina
 최종 60초, 30초 모델은 `experiments/final_window_swa_20261130/lg/reproduce/`로 다시 학습합니다.
 
 ```
-bash experiments/final_window_swa_20261130/lg/reproduce/setup.sh WORK [FEAT] [CAP] [LABDATA]   # WORK: 새 폴더 또는 빈 폴더
+bash experiments/final_window_swa_20261130/lg/reproduce/setup.sh WORK FEAT CAP [LABDATA]   # WORK: 새 폴더 또는 빈 폴더
 bash experiments/final_window_swa_20261130/lg/reproduce/run.sh WORK PYTHON
 ```
 
@@ -73,11 +75,11 @@ bash experiments/final_window_swa_20261130/lg/reproduce/run.sh WORK PYTHON
   lg 서버의 `/home/lg_csi/ml_lab`에서 실행한 그대로라 경로가 그 서버 기준입니다. `setup.sh`가 스크립트를 작업 폴더 `WORK`에
   복사하면서 경로만 바꾸고, 결과도 `WORK`에만 씁니다.
 - git에 있는 입력: 라벨(`data/`), `backend/tfm_phys.json`(모델 채널 목록, 방별 설치 빈방 5분 `ref_keys`, 30초 특징 캐시의
-  행 순서 `phys_channels`), 작은 입력 파일 12개(`experiments/final_window_swa_20261130/lg/inputs/`, 11 MB). 그중
+  행 순서 `phys_channels`. 캐시 행에는 13개 채널 뒤에 이전 모델의 채널 `pk_u`, `bs_u`가 있음), 작은 입력 파일 12개(`experiments/final_window_swa_20261130/lg/inputs/`, 11 MB). 그중
   `lg/inputs/scripts/fit_ml_heads.py`와 `lg/inputs/data/ml_heads.json`은 학습 공용 모듈 `cy_proto.py`, `cy_curve_eval.py`가
   import할 때 읽는 11-03 ML 탭 모델 파일이라(최종 모델의 입력은 아님) 제품 코드(`scripts/`, `backend/`)에 두지 않고
   여기에만 두었습니다.
-- git에 없는 입력 (기본값은 lg 서버의 위치):
+- git에 없는 입력 (`setup.sh`의 인자. 이 브랜치만으로는 재현 키트를 돌릴 수 없고, 아래 파일을 따로 받아야 합니다):
   - `FEAT`: 특징 캐시 `v2/feat/*.npz` 7개(129 MB). lg 캡처의 `caps`, `scnA~C`, `refB`는 `lg/scripts/cy_v2_extract.py`로,
     11-23 스트림의 `scnD`, `refD`는 `laptop/extract/v2_extract_d.py`로 만들었습니다. 다만 이 브랜치만으로는 다시 만들 수
     없습니다. `cy_v2_extract.py`는 `backend.phys_v2`를 lg의 백엔드 사본(`/home/lg_csi/ml_lab/v2/code`)에서 import하는데,
@@ -85,7 +87,7 @@ bash experiments/final_window_swa_20261130/lg/reproduce/run.sh WORK PYTHON
     Realtime 기준 파일, 작업 당시 임시 폴더의 창 목록)을 읽습니다. 특징 캐시 생성은 다시 돌려 보지 않았습니다.
   - `CAP`: 원시 캡처(데이터셋).
   - `LABDATA`: 30초 모델만 쓰는 큰 파일 6개(1.1 GB). 30초 특징 캐시 2개와, 데모와 Day 2 조각을 잘라 내는 11-23 스트림 4개입니다.
-    없으면 두 스크립트 모두 `SKIP30=1`을 붙여 60초 모델만 다시 학습합니다.
+    없으면 두 스크립트 모두 `SKIP30=1`을 붙여 60초 모델만 다시 학습합니다(이때 `LABDATA`는 생략).
   - 상대 경로는 현재 폴더 기준으로 바꿉니다. 입력이 하나라도 없으면 `setup.sh`가 멈춥니다.
 - `PYTHON`: numpy, pandas, scikit-learn, torch가 있는 Python (lg: `/home/lg_csi/feitcsi_parser-ml/.venv/bin/python`).
   scikit-learn과 torch는 학습에만 쓰여 `pyproject.toml`에는 없습니다. 아래 비트 단위 재현은 lg 환경(Python 3.12.13, numpy 2.5.2, pandas
@@ -120,7 +122,6 @@ bash experiments/final_window_swa_20261130/lg/reproduce/run.sh WORK PYTHON
 
 | 파일 | 남긴 이유 |
 |---|---|
-| `backend/tfm_phys.json` | 최종 모델 학습·내보내기 스크립트(`cy_v2_eval.py`, `export_final_model.py`, `export_final30_model.py`, 30초 스크립트)가 읽는 입력. `phys_channels`는 30초 특징 캐시의 행 순서라 이전 모델의 채널 `pk_u`, `bs_u`가 들어 있음 |
 | `backend/tfm_series.py`의 `CH` | 30초 학습 경로의 `cy_short_extract.py`가 import할 때 읽는 이전 17채널 입력의 채널 이름 |
 | `backend/breath_components.py`의 `KEYS` | 학습 입력 생성 스크립트 `lg/inputs/scripts/fit_ml_heads.py`가 읽는 열 이름 |
 | `experiments/final_deck_20261128/`, `final_deck_20261130/` | 이전 판정 방식의 패키지지만 PoC, E2E, 데이터셋 분량, 보드 부하 시험 수치와 학습 스크립트 일부의 출처. 이전 실험 스크립트 일부는 이번에 뺀 backend 함수를 부르는 함수를 그대로 담고 있음 (최종 모델의 학습·재현 경로에서는 부르지 않음) |

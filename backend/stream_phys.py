@@ -1,4 +1,4 @@
-"""Streaming the final model (user 2026-11-17, full deployment test): the board captures all the time and every 5 s
+"""Streaming the final model (the full deployment test of 2026-11-17): the board captures all the time and every 5 s
 judges the last minute, keeping what it can in memory instead of reading a capture file per judgment.
 
 A window here is what a one-minute capture was in training: the frames from the first one at or after
@@ -17,7 +17,8 @@ holding the same frames.
 
 Calibration is the deployment's own: ``Reference`` from install empty minutes of the room (five), the model's log
 channels logged, median / MAD x 1.4826 per channel over every second, shrunk halfway to the fold's pool
-(``tfm_phys.calibrate``'s arithmetic with the room's stats in place of the fold's reference minutes).
+(``tfm_phys.calibrate``'s arithmetic, ``log_channels`` + ``standardise``, with the room's stats in place of the fold's
+reference minutes).
 """
 
 from __future__ import annotations
@@ -28,10 +29,10 @@ from typing import Any
 
 import numpy as np
 
-from backend import framediff, mtk, tfm_phys as TP, tfm_phys_fast as TF
+from backend import af8, framediff, mtk, tfm_phys as TP, tfm_phys_fast as TF
 
-WINDOW_S = 61.0          # the training windows: [0, 61) s of a one-minute capture, 61 one-second columns
-HOP_S = 5.0
+WINDOW_S = af8.WINDOW_SECONDS      # the training windows: [0, 61) s of a one-minute capture, 61 one-second columns
+HOP_S = af8.HOP_SECONDS
 # A window runs WINDOW_S from its first frame, which falls up to a frame interval after ``end - WINDOW_S``; ending
 # this far behind the newest frame keeps every frame of it already in the ring.
 LAG_MS = 500
@@ -131,31 +132,15 @@ class Reference:
     """The room's calibration from its install empty minutes (each a (C, 61) raw series of the model)."""
 
     def __init__(self, model: str, minutes: list[np.ndarray]) -> None:
-        m = TP.META["models"][model]
         self.model = model
-        logged = np.stack([_log(np.asarray(X, float), m) for X in minutes])
+        logged = np.stack([TP.log_channels(np.asarray(X, float), model) for X in minutes])
         self.med, self.mad = TP._stats(logged)
         self.n = len(minutes)
 
 
-def _log(X: np.ndarray, m: dict[str, Any]) -> np.ndarray:
-    """X with the model's log channels logged."""
-    x = X.copy()
-    lg = [m["channels"].index(c) for c in m["log_channels"]]
-    with np.errstate(invalid="ignore"):
-        x[lg] = np.log(np.clip(x[lg], 1e-6, None))
-    return x
-
-
 def calibrate(X: np.ndarray, ref: Reference, fold: str) -> np.ndarray:
     """``tfm_phys.calibrate`` with ``ref``'s median / MAD."""
-    m = TP.META["models"][ref.model]
-    x = _log(X.astype(float), m)
-    cal = [m["channels"].index(c) for c in m["calibrated_channels"]]
-    pool = TP.FOLD[ref.model][fold]["pool"]
-    sd = np.exp((1 - 0.5) * np.log(ref.mad) + 0.5 * np.log(pool))
-    x[cal] = (x[cal] - ref.med[cal, None]) / sd[cal, None]
-    return x
+    return TP.standardise(TP.log_channels(X, ref.model), ref.model, fold, ref.med, ref.mad)
 
 
 def series_at(ring: FrameRing, end_stamp: int | None, model: str, timings: dict[str, float] | None = None

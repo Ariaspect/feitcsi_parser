@@ -30,9 +30,10 @@ capture of 2026-08-13 (130 gaps, 6.3% dead time), blanking on *any* gap kills
 while the 22.9 s hole still shows as a hole.
 
 What this can and cannot see: Doppler shift is f_d = 2v/lambda, so at 5 GHz a
-1 m/s hand movement sits near 33 Hz -- far above the +/-2.5 to +/-8.9 Hz
-Nyquist of every capture on hand. Within reach are respiration (0.2-0.5 Hz),
-slow torso motion, and presence. Measured on captures/20260821_170002.bin, a
+1 m/s hand movement sits near 33 Hz -- above the +/-21 Hz Nyquist of the
+MediaTek captures (about 42 Hz; the August Intel captures were +/-2.5 to
++/-8.9 Hz). Within reach are respiration (0.2-0.5 Hz), slow torso motion, and
+presence. Measured on the August Intel capture 20260821_170002.bin, a
 0.08-0.28 Hz line appears at 2.4-4.2x contrast on every slice; the 07:00
 capture from the following morning is flat at 1.05-1.23x. Occupied versus
 empty is legible; gesture and gait are not.

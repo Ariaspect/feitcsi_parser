@@ -25,7 +25,7 @@ the like-for-like tables) and its `out/` results were removed on 2026-12-02 (git
 | `evaluate.py`, `fair_compare.py` | scores; `deploy_bundle.py` uses `fair_compare`'s rows and KPI functions for its check |
 | `deploy_bundle.py` | torch weights -> numpy bundle and its check (below); `CFG` = `sbo.B.lfhftl.st16.att.noaug`, the earlier bundle |
 | `deploy_bundle_xt.py` | the same with `CFG` = the `.xt` config and the five deployed room sets: made `backend/e2e_deploy/` |
-| `e2e_np.py` | numpy-only inference (the board has numpy 1.26 and no torch / scipy): `prep`, `Net`, `judge`, `judge_fast`; `backend/e2e_np.py` is this file (only its first docstring line differs) |
+| `e2e_np.py` | numpy-only inference (the board has numpy 1.26 and no torch / scipy): `prep`, `Net`, `judge`, `judge_fast`; `backend/e2e_np.py` has the same functions and arithmetic, with docstrings, without the study's several-core `judge_par` / `_fork_map` (the board runner spreads a judgment over cores with `Pool` and `backend/stream_e2e.py`'s `_judge_pool`) |
 | `verify_np.py` | `e2e_np` against `e2e.py` / `extract.py` on lg: `resample_poly` vs scipy, `prep()` vs the stored `x_40` rows, random-weight nets numpy vs torch per config; writes a board bundle of those nets |
 | `verify_cols.py` | `prep_cols` vs `x_40` on the used bins of every window (and all 16 bin offsets) |
 | `verify_fast.py` | `prep_fast` vs `x_40` on every window, as float16 bit patterns (and bins 0-239 on 1 window in 10); lists the windows that fell back to `prep_cols` |

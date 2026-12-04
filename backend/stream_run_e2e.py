@@ -1,7 +1,7 @@
-"""Always-on capture + an e2e judgment every 5 s, on the board (user 2026-11-18: deploy the e2e model; the same form
-as the final model's, ``stream_run``).
+"""Always-on capture + an e2e judgment every 5 s, on the board (the E2E model's deployment, 2026-11-18;
+the same form as the final model's, ``stream_run``).
 
-    python3 -m backend.stream_run_e2e --out /var/csi/stream_e2e [--fold env2] [--cores 3] (--install 5 | --ref REF.npz)
+    python3 -m backend.stream_run_e2e --out /var/csi/stream_e2e [--fold scnC] [--cores 3] (--install 5 | --ref REF.npz)
 
 * ``/var/csi/csi_stream.sh`` streams CSI to this process; ``Spool`` (a copy of ``stream_run``'s) copies it into
   segment files in ``--segs`` (tmpfs), byte-exact, for the laptop to pull; the oldest beyond ``--keep`` are deleted.
@@ -90,7 +90,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--segs", type=Path, default=Path("/tmp/csi-stream"))
-    ap.add_argument("--fold", default="env2")
+    ap.add_argument("--fold", default="scnC", choices=list(SE.META["folds"]))
     ap.add_argument("--cores", default="3")
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--install", type=int, default=0)

@@ -128,7 +128,7 @@ export function Physics({ path, dark }: { path: string; dark: boolean }) {
             ) : (
               <div className="text-[11px] text-muted-foreground">Room unknown — no reference to calibrate against, so no verdict.</div>
             )}
-            {data.verdict && <VerdictChip p={data.verdict.p} label={data.verdict.label} truth={data.truth} />}
+            {data.verdict && <VerdictChip p={data.verdict.p} label={data.verdict.label} threshold={data.threshold} truth={data.truth} />}
             <div className="text-[11px] text-muted-foreground tabular-nums">
               computed on this server: {Object.entries(data.timings).map(([k, v]) => `${k} ${sec(v)}`).join(" · ")}
             </div>
@@ -139,7 +139,7 @@ export function Physics({ path, dark }: { path: string; dark: boolean }) {
       {data && (
         <section className="space-y-3">
           <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-            <span className="text-sm font-semibold text-foreground">The inputs ({data.channels.length} channels × 61 s)</span>
+            <span className="text-sm font-semibold text-foreground">The inputs ({data.channels.length} channels × {data.model.training.window_tokens} s)</span>
             <Button variant={view === "calibrated" ? "default" : "outline"} size="sm" className="h-6 px-2 text-[11px]"
                     disabled={!data.calibrated} onClick={() => setView("calibrated")}>calibrated (model input)</Button>
             <Button variant={view === "raw" ? "default" : "outline"} size="sm" className="h-6 px-2 text-[11px]"

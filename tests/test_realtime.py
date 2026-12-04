@@ -3,6 +3,7 @@ running capture, and the status API -- all on synthetic MTK streams, no board.""
 
 from __future__ import annotations
 
+import errno
 import fcntl
 import os
 from pathlib import Path
@@ -85,6 +86,39 @@ def test_segments_are_cut_between_records_and_lose_nothing(tmp_path: Path) -> No
     assert frames >= int(8 * FS) - (len(w.segments) - 1)   # at most the group straddling each cut
 
 
+class _FullDisk:
+    """A segment file on a full disk."""
+
+    def write(self, data: bytes) -> int:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    def close(self) -> None:
+        pass
+
+
+class _Ended:
+    """An ssh process that has exited."""
+
+    def poll(self) -> int:
+        return 0
+
+
+def test_a_full_disk_stops_the_stream_with_an_error_not_silently(tmp_path: Path) -> None:
+    w = SegmentWriter(_Chunks(mtk_stream(2.0)), tmp_path / "rt" / "stream_1")
+    w.dir.mkdir(parents=True)
+    w._new_segment()
+    w._fh = _FullDisk()
+    w._thread.start()
+    w.join(timeout=5)
+    assert w.error is not None and "No space left" in w.error
+    m = RealtimeMonitor(board=None, capture_dir=tmp_path, local_lock=str(tmp_path / "lock"), rt_dir=tmp_path / "rt")
+    m._proc, m._writer, m._stream_dir = _Ended(), w, w.dir
+    m._drain_stream()
+    s = m.status()
+    assert s["state"] == "error" and "No space left" in s["detail"] and m._proc is None
+    assert m._next_try > 0 and not w.dir.exists()
+
+
 # ---------------------------------------------------------------------- the capture lock
 def test_a_held_lock_is_seen_without_taking_it(tmp_path: Path) -> None:
     lock = tmp_path / "mtk-capture.lock"
@@ -128,9 +162,9 @@ def test_the_monitor_reads_a_running_capture_and_lets_go_when_it_ends(tmp_path: 
     m._tick()                                       # the capture let go: a batch's next capture may follow at once
     s = m.status()
     assert s["source"] is None and s["state"] == "waiting" and "just ended" in s["detail"]
-    m._free_since -= realtime.CAPTURE_SETTLE_S     # none did; no board here, so it waits for one
+    m._free_since -= realtime.CAPTURE_SETTLE_S     # none did; no wired path here, so it waits for one
     m._tick()
-    assert m.status()["state"] == "waiting" and "no board" in m.status()["detail"]
+    assert m.status()["state"] == "waiting" and "no wired path configured" in m.status()["detail"]
 
 
 def test_a_capture_that_is_not_growing_here_is_reported(tmp_path: Path) -> None:

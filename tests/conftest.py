@@ -9,6 +9,11 @@ import os
 # with one. Set before numpy is first imported (the imports below load it).
 for _var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
     os.environ.setdefault(_var, "1")
+# The capture rig (board address, interfaces, webcam) is this machine's rig.env; the tests never read it, so no
+# test can reach out to a real board. A test that needs a rig passes one, or points RIG_ENV at its own file.
+os.environ["RIG_ENV"] = os.devnull
+for _var in ("BOARD", "WIRED_IFACE", "WIFI_SSID", "BOARD_WIFI", "WEBCAM_DEV"):
+    os.environ.pop(_var, None)
 
 from pathlib import Path
 

@@ -39,8 +39,8 @@ so a reader never has to infer which clock produced a number.
 
 Usage:
 
-    scripts/cv_presence.py captures/lg_csi_captures/20260903/20260903_195337_frames.tar
-    scripts/cv_presence.py .../20260904_*_frames.tar --roi 200,280,400,480
+    scripts/cv_presence.py captures/20260903_195337_frames.tar --model yolo11n.pt
+    scripts/cv_presence.py captures/20260904_*_frames.tar --roi 200,280,400,480
     scripts/cv_presence.py .../frames_dir --conf 0.3 --save-annotated 12
 
 Writes ``<stamp>_cv.json`` beside the input.
@@ -71,19 +71,10 @@ SCHEMA = "cv_presence/1"
 # would renumber it and the failure would otherwise be silent mislabelling.
 PERSON_CLASS = 0
 
-# Absolute, and overridable by env. The default is where the weights live on
-# the collection host, which is the only machine that runs this in anger --
-# scripts/label_frames.sh drives it over ssh, where nothing sources a profile
-# and a relative path would resolve against whatever ssh picked as $HOME. But
-# a hardcoded path also makes the script unrunnable anywhere else, so CV_WEIGHTS
-# overrides it, matching the CV_PY/CV_SCRIPT convention label_frames.sh already
-# uses for the same reason.
-DEFAULT_WEIGHTS = os.environ.get("CV_WEIGHTS", "/home/lg_csi/models/yolo11n.pt")
-
-# The capture host is a container on an ephemeral overlay; /home/lg_csi is the
-# Windows-backed bind mount that survives a rebuild. Weights belong there, and
-# so does ultralytics' own config, which it otherwise scatters into /tmp.
-DEFAULT_CONFIG_DIR = "/home/lg_csi/models/.ultralytics"
+# The YOLO weights: --model, else CV_WEIGHTS (the environment, or rig.env via
+# scripts/label_frames.sh). No default path: where the weights live is the
+# machine's business.
+DEFAULT_WEIGHTS = os.environ.get("CV_WEIGHTS") or None
 
 # Frame names are YYYYMMDD_HHMMSS_mmm.jpg -- 19 characters. The trailing field
 # is date's %N truncated to three digits by the capture script, so it is
@@ -214,7 +205,8 @@ def main() -> int:
     )
     ap.add_argument("source", type=Path, help="_frames.tar, _frames.tar.zst, or a directory of JPEGs")
     ap.add_argument("-o", "--out", type=Path, help="output JSON (default: <stamp>_cv.json beside source)")
-    ap.add_argument("--model", default=DEFAULT_WEIGHTS, help="YOLO weights")
+    ap.add_argument("--model", default=DEFAULT_WEIGHTS, required=DEFAULT_WEIGHTS is None,
+                    help="YOLO weights (default: $CV_WEIGHTS)")
     ap.add_argument("--conf", type=float, default=0.25, help="confidence floor for a kept box")
     ap.add_argument("--imgsz", type=int, default=640, help="inference size (frames are 640x480)")
     ap.add_argument("--batch", type=int, default=32, help="frames per forward pass")
@@ -257,10 +249,6 @@ def main() -> int:
         tz = resolve_tz(args.tz)
     except Exception as exc:
         return _fail(f"{exc}")
-
-    os.environ.setdefault("YOLO_CONFIG_DIR", DEFAULT_CONFIG_DIR)
-    with contextlib.suppress(OSError):
-        Path(DEFAULT_CONFIG_DIR).mkdir(parents=True, exist_ok=True)
 
     weights = Path(args.model)
     if not weights.exists():

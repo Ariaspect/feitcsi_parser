@@ -375,12 +375,13 @@ describe("capture control", () => {
   it("fetchCaptureStatus returns the status as sent", async () => {
     const { fetchCaptureStatus } = await import("./api");
     const status = { state: "idle", busy: false, job: null, runs: [], current: null, countdown_remaining_s: null, error: null,
-      preflight: { checked_at: 1, board_reachable: true, webcam_busy: false, webcam_holder: null, remote_reachable: false, disk_free_mb: 1000, capture_lock_busy: false, checking: false },
-      log: ["web: ready"], script: "/x/capture_mtk_hourly.sh", capture_dir: "/x/captures", board: "192.168.50.80", remote: "lg", limits: { duration_s: [10, 3300] } };
+      preflight: { checked_at: 1, board_reachable: true, webcam_busy: false, webcam_holder: null, disk_free_mb: 1000, link: "wired", link_detail: "cable (eth1)", board_address: "192.0.2.10", capture_lock_busy: false, checking: false },
+      log: ["web: ready"], script: "/x/capture_mtk_hourly.sh", capture_dir: "/x/captures", board: "192.0.2.10", wired_iface: "eth1", wifi_ssid: null, webcam_dev: null, limits: { duration_s: [10, 3300] } };
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(mockResponse({ json: status })));
     const s = await fetchCaptureStatus();
     expect(s.state).toBe("idle");
-    expect(s.preflight.remote_reachable).toBe(false);
+    expect(s.preflight.link).toBe("wired");
+    expect(s.wired_iface).toBe("eth1");
     expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/api/capture/status");
   });
 
@@ -388,15 +389,15 @@ describe("capture control", () => {
     const { startCapture } = await import("./api");
     const fetchMock = vi.fn().mockResolvedValue(mockResponse({ json: { state: "countdown", busy: true, runs: [], log: [] } }));
     vi.stubGlobal("fetch", fetchMock);
-    const s = await startCapture({ duration_s: 60, delay_s: 10, count: 3, gap_s: 0, scenario: "fan", upload: true, label: false });
+    const s = await startCapture({ duration_s: 60, delay_s: 10, count: 3, gap_s: 0, scenario: "fan", label: false });
     expect(s.state).toBe("countdown");
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("/api/capture/start");
     expect(init.method).toBe("POST");
-    expect(JSON.parse(init.body)).toEqual({ duration_s: 60, delay_s: 10, count: 3, gap_s: 0, scenario: "fan", upload: true, label: false });
+    expect(JSON.parse(init.body)).toEqual({ duration_s: 60, delay_s: 10, count: 3, gap_s: 0, scenario: "fan", label: false });
 
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(mockResponse({ ok: false, status: 409, json: { detail: "a capture job is already running; stop it first" } })));
-    await expect(startCapture({ duration_s: 60, delay_s: 0, count: 1, gap_s: 0, upload: true, label: true }))
+    await expect(startCapture({ duration_s: 60, delay_s: 0, count: 1, gap_s: 0, label: true }))
       .rejects.toThrow(/409.*already running/);
   });
 

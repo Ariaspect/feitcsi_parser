@@ -251,7 +251,7 @@ function Presence({ presence, rows, now, domain, width, dark, win, setWin }: {
           width={width - 26} dark={dark} height={200} times={times} domain={domain} xMode="clock"
           yDomain={[0, 1]} yLabel="P(occupied), last minute"
           series={[{ values: vals, color: LINE, width: 1.6, label: presence.label }]}
-          guides={[{ value: presence.threshold, color: "#9aa5b1", label: "0.5" }]}
+          guides={[{ value: presence.threshold, color: "#9aa5b1", label: String(presence.threshold) }]}
           bands={installs.map((r) => ({ t0: r.t - presence.window_s, t1: r.t }))} bandColor="#b45309"
         />
         <div className="space-y-0.5 text-[11px] leading-snug text-muted-foreground">
@@ -259,8 +259,8 @@ function Presence({ presence, rows, now, domain, width, dark, win, setWin }: {
             Every {presence.hop_s} s the last {presence.window_s - 1} s window is judged · trained on{" "}
             {presence.trained_on.join(" + ")} · calibrated on this room&apos;s {presence.install_minutes} install empty
             minutes · occupied when P &gt; {presence.threshold} (the final model: one net over the whole window) · a
-            window under 30 Hz is not judged. A person shows within about 5 s of arriving; &quot;empty&quot; needs a
-            whole empty minute.
+            window under {presence.min_rate_hz} Hz is not judged. A person shows within about {presence.hop_s} s of
+            arriving; &quot;empty&quot; needs a whole empty minute.
           </div>
           {ref && (
             <div>

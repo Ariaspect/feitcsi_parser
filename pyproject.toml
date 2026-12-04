@@ -48,3 +48,13 @@ dev = [
 # never-satisfiable marker drops the GUI build; the real one is declared in
 # the cv group.
 override-dependencies = ["opencv-python ; python_version < '0'"]
+
+[tool.ruff]
+line-length = 120
+# backend/vendor/csi_dump_parsing.py is LG's detector as received, kept byte for byte; experiments/ holds the lg and
+# laptop scripts as they ran (MANIFEST.tsv records their hashes).
+extend-exclude = ["backend/vendor/csi_dump_parsing.py", "experiments"]
+
+[tool.ruff.lint]
+# Errors only: syntax, undefined names, unused imports and variables.
+select = ["E9", "F"]

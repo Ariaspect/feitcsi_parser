@@ -35,6 +35,8 @@ FOLD = "scnC"                        # trained on env1 + env2
 INSTALL_MINUTES = 5                  # the room's five install empty minutes
 HOP_S = SP.HOP_S
 KEEP_S = 2 * 3600.0
+STAMP_BACK_MS = 10_000               # frames this far behind the ring's newest: the board rebooted (its clock restarted)
+COMPUTE_STATS_S = 600.0              # the judgment-time figures in the status cover the last ten minutes
 REF_PATH = Path(os.environ.get("REALTIME_REF", str(Path.home() / ".cache" / "csi-realtime" / "reference.npz")))
 CHANNELS = list(TP.META["models"][MODEL]["channels"])
 
@@ -104,7 +106,7 @@ class PresenceJudge:
             self.offset = offset
             last = self.ring.last_stamp()
             first = int(np.asarray(index._stamps)[ids].min())
-            if (last is not None and first < last - 10_000) or (
+            if (last is not None and first < last - STAMP_BACK_MS) or (
                     self.ring.width and int(index.num_subcarriers) != self.ring.width):
                 self.ring = SP.FrameRing()            # a new board boot or another width: start afresh
             self.ring.ingest(path, index, ids)
@@ -205,13 +207,14 @@ class PresenceJudge:
         with self._lock:
             lo = max(float(since), time.time() - float(window_s))
             rows = [r for r in self.rows if r["t"] > lo]
-            cs = [r["compute_s"] for r in self.rows if r["t"] > time.time() - 600]
+            cs = [r["compute_s"] for r in self.rows if r["t"] > time.time() - COMPUTE_STATS_S]
             return {
                 "model": MODEL,
                 "label": LABEL,
                 "fold": FOLD,
                 "trained_on": TP.DECK["folds"][FOLD]["trained_on"],
                 "threshold": TP.THRESHOLD,
+                "min_rate_hz": TP.MIN_RATE_HZ,
                 "hop_s": HOP_S,
                 "window_s": SP.WINDOW_S,
                 "install_minutes": INSTALL_MINUTES,

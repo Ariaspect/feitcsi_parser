@@ -181,7 +181,7 @@ export function App() {
   const [agc, setAgc] = useState<boolean>(true);
   // STFT window, in seconds rather than frames: frame rate differs across
   // captures (about 19 Hz at the capture script's default 0.05 s stimulus,
-  // 42-44 Hz at the 0.02 s the dataset was taken at), so a fixed frame count
+  // about 42 Hz at the 0.02 s the dataset was taken at), so a fixed frame count
   // would mean a different physical window on every file. Longer window =
   // finer frequency resolution, fewer columns.
   const [winSeconds, setWinSeconds] = useState<number>(10);

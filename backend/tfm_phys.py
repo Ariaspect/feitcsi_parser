@@ -63,6 +63,13 @@ MODEL: str = DECK["model"]                              # seq13pw
 PHYS_CHANNELS: list[str] = list(META["models"][MODEL]["channels"])
 THRESHOLD = float(DECK["verdict"]["threshold"])
 MIN_RATE_HZ = float(DECK["verdict"]["min_rate_hz"])
+# Calibration (``calibrate``; ``stream_phys`` the same): the log channels are clipped at LOG_FLOOR before the log; a
+# channel's spread is its MAD x MAD_SD (its SD where that is under SPREAD_MIN, then 1), shrunk SHRINK of the way
+# (geometrically) toward the training rooms' pool.
+LOG_FLOOR = 1e-6
+MAD_SD = 1.4826           # MAD x this estimates a normal's SD
+SPREAD_MIN = 1e-9
+SHRINK = 0.5
 _PARAMS = ("inp_w", "inp_b", "pos", "cls", "in_w", "in_b", "out_w", "out_b", "l1_w", "l1_b", "l2_w", "l2_b",
            "n1_g", "n1_b", "n2_g", "n2_b", "h_w", "h_b")
 _D = np.load(_HERE / "tfm_deck.npz")
@@ -75,12 +82,12 @@ _STATS: dict[tuple[str, str | None], tuple[np.ndarray, np.ndarray]] = {}
 
 
 def _stats(v: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Median and MAD (x 1.4826) per channel over every second of every reference minute; SD, then 1, where 0."""
+    """Median and MAD (x MAD_SD) per channel over every second of every reference minute; SD, then 1, where 0."""
     K = v.shape[1]
     med = np.array([np.nanmedian(v[:, c]) for c in range(K)])
-    mad = np.array([np.nanmedian(np.abs(v[:, c] - med[c])) * 1.4826 for c in range(K)])
+    mad = np.array([np.nanmedian(np.abs(v[:, c] - med[c])) * MAD_SD for c in range(K)])
     sd = np.array([np.nanstd(v[:, c]) for c in range(K)])
-    return med, np.where(mad > 1e-9, mad, np.where(sd > 1e-9, sd, 1.0))
+    return med, np.where(mad > SPREAD_MIN, mad, np.where(sd > SPREAD_MIN, sd, 1.0))
 
 
 def _ref_stats(fold: str, stem: str | None) -> tuple[np.ndarray, np.ndarray]:
@@ -238,16 +245,27 @@ def is_reference(stem: str, room: dict[str, Any]) -> bool:
 def calibrate(X: np.ndarray, model: str, room: dict[str, Any], stem: str | None = None) -> np.ndarray:
     """Log on the step channels, then (x - reference median) / (reference MAD shrunk halfway to the fold's pool).
     ``stem``: the capture judged, so that a reference minute is judged with the other four."""
-    m = META["models"][model]
-    ch = m["channels"]
-    x = X.astype(float).copy()
-    lg = [ch.index(c) for c in m["log_channels"]]
-    cal = [ch.index(c) for c in m["calibrated_channels"]]
-    with np.errstate(invalid="ignore"):
-        x[lg] = np.log(np.clip(x[lg], 1e-6, None))
     med, mad = _ref_stats(room["fold"], stem)
-    pool = FOLD[model][room["fold"]]["pool"]
-    sd = np.exp((1 - 0.5) * np.log(mad) + 0.5 * np.log(pool))
+    return standardise(log_channels(X, model), model, room["fold"], med, mad)
+
+
+def log_channels(X: np.ndarray, model: str) -> np.ndarray:
+    """A float copy of a raw (C, T) input with the model's log channels logged (clipped at LOG_FLOOR first)."""
+    m = META["models"][model]
+    x = X.astype(float).copy()
+    lg = [m["channels"].index(c) for c in m["log_channels"]]
+    with np.errstate(invalid="ignore"):
+        x[lg] = np.log(np.clip(x[lg], LOG_FLOOR, None))
+    return x
+
+
+def standardise(x: np.ndarray, model: str, fold: str, med: np.ndarray, mad: np.ndarray) -> np.ndarray:
+    """``log_channels``' x with its calibrated channels set to (x - med) / (mad shrunk SHRINK of the way, geometrically,
+    toward the fold's pool), in place."""
+    m = META["models"][model]
+    cal = [m["channels"].index(c) for c in m["calibrated_channels"]]
+    pool = FOLD[model][fold]["pool"]
+    sd = np.exp((1 - SHRINK) * np.log(mad) + SHRINK * np.log(pool))
     x[cal] = (x[cal] - med[cal, None]) / sd[cal, None]
     return x
 
@@ -270,10 +288,11 @@ def judge(X: np.ndarray, model: str, room: dict[str, Any], stem: str | None = No
 
 
 def windows_for(duration_s: float) -> list[tuple[float, float]]:
-    """The windows a capture is judged in, in seconds from its first frame: [0, 61) s under 90 s, else one a minute."""
+    """The windows a capture is judged in, in seconds from its first frame: [0, 61) s under 90 s, else [60w, 60w + 61)
+    s, one a minute -- whole 61-s windows, as the streaming judgment and the deck's Day 1 rows have them."""
     if duration_s < 90.0:
         return [(0.0, af8.WINDOW_SECONDS)]
-    return [(60.0 * w, 60.0 * (w + 1)) for w in range(int(duration_s // 60))]
+    return [(60.0 * w, 60.0 * w + af8.WINDOW_SECONDS) for w in range(int(duration_s // 60))]
 
 
 @lru_cache(maxsize=64)

@@ -7,9 +7,7 @@
 #   ./capture_continuous.sh
 #
 # Not in use: cron, then the web's capture controls (docs/capture_tab.md) and
-# the board's always-on stream (backend/stream_run.py) took its place. It ran
-# under a user unit on the capture laptop (~/.config/systemd/user/csi-capture.service),
-# which is not in this repository.
+# the board's always-on stream (backend/stream_run.py) took its place.
 #
 # Why segments at all, rather than one endless stream: tag 18 packs the group
 # id into 16 bits, so it wraps after 65536 groups. At the measured 19.2
@@ -21,7 +19,7 @@ set -uo pipefail
 cd "$(dirname "$0")" || exit 1
 
 SEGMENT=${SEGMENT:-3000}
-CAPTURE_DIR=${CAPTURE_DIR:-/home/cyphy/feitcsi_parser/captures}
+CAPTURE_DIR=${CAPTURE_DIR:-$(cd .. && pwd)/captures}
 RUNLOG=$CAPTURE_DIR/mtk_supervisor.log
 
 # Backoff so a board that is off, or a laptop on the wrong network, does not
