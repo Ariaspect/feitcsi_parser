@@ -1,0 +1,18 @@
+windows 2652, native errors 0, wall 61.6 s (8 thread(s))
+swing period mismatches 0, rate max |d| 0
+P max |dP| 7.77e-16, median 0, verdict flips 0
+channel       max rel    p99 rel  NaN mis
+s025         7.37e-16   4.75e-16        0
+s2           6.79e-16   4.59e-16        0
+lgrow        6.88e-15   4.78e-15        0
+g15_res      1.35e-13   5.47e-14        0
+sT           6.03e-16   4.58e-16        0
+u_g15v       3.39e-13   6.44e-14        0
+pk_w         6.64e-13   1.45e-13        0
+bs_w         3.12e-11   3.31e-13        0
+rpm          2.67e-11   5.54e-13        0
+bs_f                0          0        0
+plf_res      5.53e-13   5.84e-15        0
+plf_g        8.09e-16   6.82e-16        0
+swing_ab      3.9e-11   1.89e-12        0
+calibrated input max |d| 7.66e-10
