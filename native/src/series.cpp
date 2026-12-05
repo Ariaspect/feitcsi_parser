@@ -110,66 +110,50 @@ double step_time_median(const CMat& x, const std::vector<double>& den, size_t L,
     return nanmedian_inplace(work.data(), nt);
 }
 
-// The refine's screen for every lag in [lo, hi] (tfm_phys_fast._vsq): per lag, the median over time of sqrt(median over
-// columns of |dx|^2 / den^2) -- no square root per element. sqrt is monotone, so these are the step's order statistics:
-// every screen is within a few ulp of the exact median step. Blocks of samples run through all the lags while their
-// rows are in cache. Returns false if any element is NaN (0 / 0).
-bool screen_lags(const CMat& x, const std::vector<double>& den, long lo, long hi, std::vector<double>& out) {
-    using F = double;
-    constexpr int FL = LANES;
-    const size_t n = x.n, m = x.m, nl = size_t(hi - lo + 1);
-    const MedianNet& net = median_net(int(m));
-    const size_t ntmax = n - size_t(lo);
-    std::vector<F> med(nl * ntmax), v(m * FL), one(m);
-    for (size_t t0 = 0; t0 < ntmax; t0 += FL)
-        for (size_t li = 0; li < nl; li++) {
-            const size_t L = size_t(lo) + li, nt = n - L;
-            if (t0 >= nt) continue;
-            F* mo = med.data() + li * ntmax;
-            if (t0 + FL <= nt) {
-                bool bad = false;
-                for (size_t j = 0; j < m; j++) {
-                    const double *xr = x.cr(j) + t0, *xi = x.ci(j) + t0, *a = den.data() + j * n + t0;
-                    F* vj = v.data() + j * FL;
-                    for (int l = 0; l < FL; l++) {
-                        const F fr = F(xr[l + L] - xr[l]), fi = F(xi[l + L] - xi[l]);
-                        const F fd = F(a[l + L] + a[l]);
-                        vj[l] = (fr * fr + fi * fi) / (fd * fd);
-                    }
-                }
-                for (size_t q = 0; q < m * FL; q++) bad |= std::isnan(v[q]);
-                if (bad) return false;
-                for (auto [a, b] : net.ce) compare_swap8(v.data() + a * FL, v.data() + b * FL);
-                const F *vlo = v.data() + net.lo * FL, *vhi = v.data() + net.hi * FL;
-                for (int l = 0; l < FL; l++) mo[t0 + l] = net.lo == net.hi ? vlo[l] : (vlo[l] + vhi[l]) / F(2);
-            } else {
-                for (size_t t = t0; t < nt; t++) {
-                    for (size_t j = 0; j < m; j++) {
-                        const F fr = F(x.cr(j)[t + L] - x.cr(j)[t]), fi = F(x.ci(j)[t + L] - x.ci(j)[t]);
-                        const F fd = F(den[j * n + t + L] + den[j * n + t]);
-                        one[j] = (fr * fr + fi * fi) / (fd * fd);
-                        if (std::isnan(one[j])) return false;
-                    }
-                    const size_t h = m / 2;
-                    std::nth_element(one.begin(), one.begin() + ptrdiff_t(h), one.end());
-                    F md = one[h];
-                    if (m % 2 == 0) md = (*std::max_element(one.begin(), one.begin() + ptrdiff_t(h)) + md) / F(2);
-                    mo[t] = md;
+// The step series at lag L: step_median's output, n - L samples (none if L >= n).
+std::vector<double> step_series(const CMat& x, const std::vector<double>& den, size_t L) {
+    std::vector<double> d(x.n > L ? x.n - L : 0);
+    step_median(x, den, L, d.data());
+    return d;
+}
+
+// True if the median over time of the step at lag L (step_median, then np.nanmedian) is certainly above `bound`,
+// decided by counting instead of taking medians: a sample's median over the columns is above the bound if more than
+// half of its columns are, and the median over time is if more than half of the samples are. A column counts only if
+// |dx|^2 > bound^2 den^2 with a 1e-12 relative margin -- far above the rounding of the step itself -- and a NaN never
+// counts, so "true" is never wrong; "false" means the lag must be computed. Stops as soon as either answer is settled.
+bool step_above(const CMat& x, const std::vector<double>& den, size_t L, double bound) {
+    if (!(bound > 1e-100) || !std::isfinite(bound)) return false;   // bound^2 must not lose precision
+    const size_t n = x.n, m = x.m, nt = n - L;
+    const size_t need_t = nt / 2 + 1, need_j = m / 2 + 1;
+    const double thr = bound * bound * (1 + 1e-12);
+    size_t above = 0, done = 0;
+    for (size_t t0 = 0; t0 < nt; t0 += LANES) {
+        const size_t lanes = std::min(size_t(LANES), nt - t0);
+        double cnt[LANES] = {};
+        if (lanes == LANES) {
+            for (size_t j = 0; j < m; j++) {
+                const double *__restrict xr = x.cr(j) + t0, *__restrict xi = x.ci(j) + t0,
+                                         *__restrict a = den.data() + j * n + t0;
+                for (int l = 0; l < LANES; l++) {
+                    const double dr = xr[l + L] - xr[l], di = xi[l + L] - xi[l], d = a[l + L] + a[l];
+                    cnt[l] += (dr * dr + di * di > thr * (d * d)) ? 1.0 : 0.0;
                 }
             }
+        } else {
+            for (size_t j = 0; j < m; j++)
+                for (size_t l = 0; l < lanes; l++) {
+                    const double dr = x.cr(j)[t0 + l + L] - x.cr(j)[t0 + l], di = x.ci(j)[t0 + l + L] - x.ci(j)[t0 + l];
+                    const double d = den[j * n + t0 + l + L] + den[j * n + t0 + l];
+                    cnt[l] += (dr * dr + di * di > thr * (d * d)) ? 1.0 : 0.0;
+                }
         }
-    out.resize(nl);
-    for (size_t li = 0; li < nl; li++) {
-        const size_t nt = n - size_t(lo) - li;
-        F* w = med.data() + li * ntmax;
-        for (size_t t = 0; t < nt; t++) w[t] = std::sqrt(w[t]);
-        const size_t h = nt / 2;
-        std::nth_element(w, w + h, w + nt);
-        F md = w[h];
-        if (nt % 2 == 0) md = (*std::max_element(w, w + h) + md) / F(2);
-        out[li] = double(md);
+        for (size_t l = 0; l < lanes; l++) above += cnt[l] >= double(need_j);
+        done += lanes;
+        if (above >= need_t) return true;
+        if (above + (nt - done) < need_t) return false;
     }
-    return true;
+    return false;
 }
 
 std::vector<double> magnitudes(const CMat& x) {
@@ -224,8 +208,7 @@ Row per_sec(const double* v, size_t len, long t0, double fs) {
 }
 
 Row step_channel(const CMat& x, const std::vector<double>& den, size_t L, double fs) {
-    std::vector<double> d(x.n > L ? x.n - L : 0);
-    step_median(x, den, L, d.data());
+    const std::vector<double> d = step_series(x, den, L);
     return per_sec(d.data(), d.size(), long(L), fs);
 }
 
@@ -281,9 +264,9 @@ CMat ratio(const CMat& num, const CMat& den) {
 }
 
 // ------------------------------------------------------------------------------------------------ swing period
-// af8.swing_period: the revisit lag on the ~10 Hz grid, refined to the sample with the smallest median step (exact
-// medians at every lag of the refine; tfm_phys_fast's screen picks the same lag).
-int swing_period(const CMat& g, const std::vector<double>& A, double fs) {
+// af8.swing_period: the revisit lag on the ~10 Hz grid, refined to the sample with the smallest median step
+// (np.argmin over the refine's lags). `steps`: the step series at the returned lag, the sT channel's.
+int swing_period(const CMat& g, const std::vector<double>& A, double fs, std::vector<double>& steps) {
     PROF("steps.swing_period");
     const size_t n = g.n, m = g.m;
     const long sub = std::max(1L, pyround(fs / REVISIT_HZ));
@@ -322,25 +305,49 @@ int swing_period(const CMat& g, const std::vector<double>& A, double fs) {
     const double t0 = taus[size_t(best)];
     const long lo = std::max(1L, long((t0 - PERIOD_REFINE) * fs));
     const long hi = std::min(long(n) - 1, long((t0 + PERIOD_REFINE) * fs));
-    // Screen every lag, then compute exactly every lag whose screen is within SCREEN_MARGIN of the smallest: the
-    // screen is within a few ulp of the exact value, so the exact minimum (the first, as np.argmin) is among them.
-    constexpr double SCREEN_MARGIN = 1e-9;
-    std::vector<double> scr;
-    const bool screened = screen_lags(g, A, lo, hi, scr);
-    double smin = INFINITY;
-    if (screened)
-        for (double v : scr) smin = std::min(smin, v);
-    long arg = lo;
+    std::vector<double> cur;
+    auto exact = [&](long L) {   // the median step at L, its series left in cur
+        cur = step_series(g, A, size_t(L));
+        work.assign(cur.begin(), cur.end());
+        return nanmedian_inplace(work.data(), work.size());
+    };
+    // Every lag in order (np.argmin: the first smallest, the first NaN if there is one).
+    auto every_lag = [&]() {
+        long arg = lo;
+        double vmin = 0;
+        for (long L = lo; L <= hi; L++) {
+            const double v = exact(L);
+            if (std::isnan(v)) {
+                steps.swap(cur);
+                return int(L);
+            }
+            if (L == lo || v < vmin) {
+                arg = L;
+                vmin = v;
+                steps.swap(cur);
+            }
+        }
+        return int(arg);
+    };
+    // From the coarse lag outwards, a lag is computed only if step_above cannot show it is above the smallest so far.
+    // A skipped lag is certainly above the minimum, so the first smallest is computed and kept (equals are resolved to
+    // the earlier lag). A NaN median step (every column 0 / 0) is never skipped; when one turns up, every lag in order.
+    const long L0 = std::clamp(pyround(t0 * fs), lo, hi);
+    std::vector<long> order{L0};
+    for (long d = 1; L0 - d >= lo || L0 + d <= hi; d++) {
+        if (L0 - d >= lo) order.push_back(L0 - d);
+        if (L0 + d <= hi) order.push_back(L0 + d);
+    }
+    long arg = -1;
     double vmin = 0;
-    bool first = true;
-    for (long L = lo; L <= hi; L++) {
-        if (screened && scr[size_t(L - lo)] > smin * (1 + SCREEN_MARGIN)) continue;
-        const double v = step_time_median(g, A, size_t(L), work);
-        if (std::isnan(v)) return int(L);   // np.argmin returns the first NaN
-        if (first || v < vmin) {
+    for (long L : order) {
+        if (arg >= 0 && step_above(g, A, size_t(L), vmin)) continue;
+        const double v = exact(L);
+        if (std::isnan(v)) return every_lag();
+        if (arg < 0 || v < vmin || (v == vmin && L < arg)) {
             arg = L;
             vmin = v;
-            first = false;
+            steps.swap(cur);
         }
     }
     return int(arg);
@@ -467,13 +474,15 @@ CMat subspace_residual(const CMat& x, double fs) {
 }
 
 // ------------------------------------------------------------------------------------------------ plf, swing share
-// tfm_series._plf: the phase-locked fraction of the 0.25-s motion energy at the swing period.
-Row plf(const CMat& x, const std::vector<double>& A, int T, double fs) {
+// The plf's step lag: 0.25 s, the s025 channel's.
+size_t plf_lag(double fs) { return size_t(std::max(1L, pyround(0.25 * fs))); }
+
+// tfm_series._plf: the phase-locked fraction of the 0.25-s motion energy at the swing period, from that energy's step
+// series e (step_series(x, |x|, plf_lag(fs))).
+Row plf(std::vector<double> e, int T, double fs) {
     PROF("plf");
-    const size_t L = size_t(std::max(1L, pyround(0.25 * fs)));
-    const size_t n = x.n - L;
-    std::vector<double> e(n);
-    step_median(x, A, L, e.data());
+    const size_t L = plf_lag(fs);
+    const size_t n = e.size();
     for (auto& v : e)
         if (std::isnan(v)) v = 0.0;
     // np.convolve(e, ones(k) / k, "same")
@@ -510,31 +519,11 @@ Row plf(const CMat& x, const std::vector<double>& A, int T, double fs) {
     return out;
 }
 
-// tfm_phys_fast.swing_alpha: the share of the slow (band: breathing-band) change locked to the swing phase, above the
-// chance share of independent cycles, clipped to [0, 1].
-double swing_alpha(const CMat& x, int T, double fs, bool band) {
-    PROF("swing_alpha");
-    const size_t n = x.n, m = x.m;
-    const size_t k = size_t(std::max(1L, pyround(6.0 * fs)));
-    if (n < k) throw std::runtime_error("window shorter than the swing-share average");
+// The share of lp's change locked to the swing phase (lp's sample t at phase (t + a0) mod T), above the chance share of
+// independent cycles, clipped to [0, 1].
+double phase_share(CMat& lp, size_t a0, int T) {
+    const size_t n2 = lp.n, m = lp.m;
     std::vector<double> mr, mi;
-    CMat xz = centred(x, mr, mi);
-    const size_t k1 = size_t(std::max(1L, pyround(1.0 * fs)));
-    const size_t a0 = k / 2, n2 = n - 2 * (k / 2);
-    CMat lp(n2, m);
-    std::vector<double> S, ma(n), mb(n);
-    for (size_t j = 0; j < m; j++)
-        for (int part = 0; part < 2; part++) {
-            const double* src = part ? xz.ci(j) : xz.cr(j);
-            double* dst = part ? lp.ci(j) : lp.cr(j);
-            moving_average(src, n, k, ma.data(), S);
-            if (band) {
-                moving_average(src, n, k1, mb.data(), S);
-                for (size_t t = 0; t < n2; t++) dst[t] = mb[a0 + t] - ma[a0 + t];
-            } else {
-                for (size_t t = 0; t < n2; t++) dst[t] = ma[a0 + t];
-            }
-        }
     col_mean(lp, mr, mi);
     for (size_t j = 0; j < m; j++)
         for (size_t t = 0; t < n2; t++) {
@@ -572,6 +561,34 @@ double swing_alpha(const CMat& x, int T, double fs, bool band) {
     for (size_t t = 0; t < n2; t++) ic[t] = 1.0 / cnt[ph[t]];
     const double c = pairwise_sum(ic.data(), n2) / double(n2);
     return std::clamp((r - c) / (1 - c), 0.0, 1.0);
+}
+
+// tfm_phys_fast.swing_alpha with band False and True, (a, ab): the swing-locked share of the slow change (the 6-s
+// average) and of the breathing-band change (the 1-s average minus the 6-s one). Both from one centring and 6-s average.
+std::pair<double, double> swing_alphas(const CMat& x, int T, double fs) {
+    PROF("swing_alpha");
+    const size_t n = x.n, m = x.m;
+    const size_t k = size_t(std::max(1L, pyround(6.0 * fs)));
+    if (n < k) throw std::runtime_error("window shorter than the swing-share average");
+    std::vector<double> mr, mi;
+    const CMat xz = centred(x, mr, mi);
+    const size_t k1 = size_t(std::max(1L, pyround(1.0 * fs)));
+    const size_t a0 = k / 2, n2 = n - 2 * (k / 2);
+    CMat slow(n2, m), band(n2, m);
+    std::vector<double> S, ma(n), mb(n);
+    for (size_t j = 0; j < m; j++)
+        for (int part = 0; part < 2; part++) {
+            const double* src = part ? xz.ci(j) : xz.cr(j);
+            double* ds = part ? slow.ci(j) : slow.cr(j);
+            double* db = part ? band.ci(j) : band.cr(j);
+            moving_average(src, n, k, ma.data(), S);
+            moving_average(src, n, k1, mb.data(), S);
+            for (size_t t = 0; t < n2; t++) {
+                ds[t] = ma[a0 + t];
+                db[t] = mb[a0 + t] - ma[a0 + t];
+            }
+        }
+    return {phase_share(slow, a0, T), phase_share(band, a0, T)};
 }
 
 // x - w x's swing-phase average (tfm_phys.sync_average: per sample, the mean over the window's cycles at n mod T).
@@ -1313,16 +1330,22 @@ Series series(const WindowGrid& G, Timings* tm, Pool* pool) {
     int T = 0;
     Row pk, bs_all;
     CMat res, resg;
-    std::vector<double> Ar;
+    std::vector<double> Ar, e025;
     phase({
-        [&] { timed(d[0], [&] { T = swing_period(g, A, fs); }); },
         [&] {
-            timed(d[1], [&] {
-                Row s5;
-                for (auto [ch, lag] : {std::pair{int(S025), 0.25}, std::pair{int(S2), 2.0}, std::pair{-1, 5.0}}) {
-                    const size_t L = size_t(std::max(1L, pyround(lag * fs)));
-                    (ch < 0 ? s5 : X[size_t(ch)]) = step_channel(g, A, L, fs);
-                }
+            timed(d[0], [&] {   // the swing period, and sT from the refine's step series at it
+                std::vector<double> sT;
+                T = swing_period(g, A, fs, sT);
+                X[ST] = per_sec(sT.data(), sT.size(), long(T), fs);
+            });
+        },
+        [&] {
+            timed(d[1], [&] {   // s025 (its step series kept: plf_g's), s2, s5, lgrow
+                const size_t L025 = plf_lag(fs);
+                e025 = step_series(g, A, L025);
+                X[S025] = per_sec(e025.data(), e025.size(), long(L025), fs);
+                X[S2] = step_channel(g, A, size_t(std::max(1L, pyround(2.0 * fs))), fs);
+                const Row s5 = step_channel(g, A, size_t(std::max(1L, pyround(5.0 * fs))), fs);
                 for (int s = 0; s < N_SEC; s++)
                     X[LGROW][s] = (s5[s] > 0 && X[S025][s] > 0) ? std::log(s5[s] / X[S025][s]) : NaN;
             });
@@ -1344,27 +1367,32 @@ Series series(const WindowGrid& G, Timings* tm, Pool* pool) {
     T_.bs += d[3];
     T_.reflection += d[4];
     T_.plf += d[5];
-    // Phase 2: the swing period's channels and shares.
-    double a = 0, ab = 0, e[5] = {};
+    // Phase 2: the swing period's plf channels and shares.
+    double a = 0, ab = 0, e[3] = {};
     phase({
-        [&] { timed(e[0], [&] { X[ST] = step_channel(g, A, size_t(T), fs); }); },
-        [&] { timed(e[1], [&] { X[PLF_RES] = plf(res, magnitudes(res), T, fs); }); },
-        [&] { timed(e[2], [&] { X[PLF_G] = plf(g, A, T, fs); }); },
-        [&] { timed(e[3], [&] { a = swing_alpha(g, T, fs, false); }); },
-        [&] { timed(e[4], [&] { ab = swing_alpha(g, T, fs, true); }); },
+        [&] { timed(e[0], [&] { X[PLF_RES] = plf(step_series(res, magnitudes(res), plf_lag(fs)), T, fs); }); },
+        [&] { timed(e[1], [&] { X[PLF_G] = plf(std::move(e025), T, fs); }); },
+        [&] { timed(e[2], [&] { std::tie(a, ab) = swing_alphas(g, T, fs); }); },
     });
-    T_.steps += e[0];
-    T_.plf += e[1] + e[2];
-    T_.swing += e[3] + e[4];
+    T_.plf += e[0] + e[1];
+    T_.swing += e[2];
     const double w = std::max(a, ab);
     X[SWING_AB].fill(ab);
     // Phase 3: what removes the swing (w x the swing-phase average); with no swing seen, pk_w / bs_w are pk / bs_all.
+    // u_g15v removes a x resg's swing-phase average: with a = 0 that is resg itself (but for the sign of a zero, which
+    // no step sees), so u_g15v is g15_res.
     CMat gw;
     if (w != 0) timed(T_.swing, [&] { gw = minus_sync(g, T, w); });
     double f[3] = {};
-    std::vector<std::function<void()>> last = {[&] {
-        timed(f[0], [&] { X[U_G15V] = step_channel(minus_sync(resg, T, a), Ar, size_t(pyround(P90_LAG * fs)), fs); });
-    }};
+    std::vector<std::function<void()>> last;
+    if (a == 0)
+        X[U_G15V] = X[G15_RES];
+    else
+        last.push_back([&] {
+            timed(f[0], [&] {
+                X[U_G15V] = step_channel(minus_sync(resg, T, a), Ar, size_t(pyround(P90_LAG * fs)), fs);
+            });
+        });
     if (w == 0) {
         X[PK_W] = pk;
         X[BS_W] = bs_all;
